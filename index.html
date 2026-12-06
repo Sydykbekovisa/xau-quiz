@@ -158,9 +158,10 @@ function pickRandom(){
   }
 }
 function pickSetup(){
-  const used = new Set(st.log.filter(x => x[1] === 's').map(x => x[0]));
+  const used = new Set(st.log.filter(x => x[1] === 's').map(x => x[0]));   // ключ — время входа сделки
   const free = SET.filter(s => !used.has(s[0])); const pool = free.length ? free : SET; if (!pool.length) return pickRandom();
-  for (let n = 0; n < 50; n++){ const s = pool[Math.floor(Math.random()*pool.length)]; const k = lb(T, s[0]); if (k > 1000 && k < N - HOR && T[k] === s[0] && atrAt(k) > 0) return {k, kind:'s', s}; }
+  for (let n = 0; n < 50; n++){ const s = pool[Math.floor(Math.random()*pool.length)]; const k0 = lb(T, s[0]), k = k0 + (s[1] === 'E' ? 1 : 0);   // E входит внутри свечи k0: вопрос задаётся после неё
+    if (k0 > 1000 && k < N - HOR - 8 && T[k0] === s[0] && atrAt(k) > 0) return {k, kind:'s', s}; }
   return pickRandom();
 }
 function newEp(){
@@ -168,13 +169,13 @@ function newEp(){
   const e = m === 's' ? pickSetup() : pickRandom(); e.out = outcome(e.k); e.t0 = Date.now();
   st.ep = e; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false;
   const usd = (e.out.a/1000).toFixed(2);
-  $('q').innerHTML = (e.kind === 's' ? 'Здесь сработал бы один из твоих сетапов. ' : '') + 'Что цена заденет раньше: <b class="g">+' + usd + '</b> или <b class="r">−' + usd + '</b>?';
+  $('q').innerHTML = (e.kind === 's' ? (e.s[1] === 'E' ? 'Последняя свеча пробила многодневный уровень, стоп-ордер сработал. ' : 'Здесь сработал один из твоих сетапов. ') : '') + 'Что цена заденет раньше: <b class="g">+' + usd + '</b> или <b class="r">−' + usd + '</b>?';
   $('ask').hidden = false; $('res').hidden = true; draw();
 }
 
 /* ---------- свечи нужного таймфрейма ---------- */
 function bars(){
-  const e = st.ep, tf = st.tf, from = Math.max(0, e.k - Math.ceil(700*tf/15)), to = e.k + st.rev, out = [];
+  const e = st.ep, tf = st.tf, from = Math.max(0, e.k - Math.ceil(700*tf/15)), to = Math.min(N, e.k + st.rev), out = [];
   let cur = null, nh = 0;
   for (let i = from; i < to; i++){
     const key = Math.floor(T[i]/tf);
@@ -199,11 +200,16 @@ function draw(){
   if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(Hh*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(Hh*dpr); }
   cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = COL.bg; cx.fillRect(0, 0, W, Hh);
   if (!st.ep) return;
-  const {b, nh} = bars(), e = st.ep, o = e.out, PR = 62, PB = 22, cw = W - PR, ch = Hh - PB, bw = st.bw;
-  const margin = Math.max(6, Math.floor(cw*0.24/bw)), sh = st.phase === 'res' && !st.panned ? Math.min(st.shift, margin - (b.length - nh) - 3) : st.shift, anchor = nh - 1 + margin - sh;
+  const {b, nh} = bars(), e = st.ep, o = e.out, PR = 62, PB = 22, cw = W - PR, ch = Hh - PB, auto = st.phase === 'res' && !st.panned;
+  const fut = auto ? Math.floor(T[Math.min(e.k + e.goal - 1, N - 1)]/st.tf) - Math.floor(T[e.k - 1]/st.tf) : 0;   // сколько свечей займёт весь исход
+  const bw = auto ? Math.max(2, Math.min(st.bw, cw/(fut + 3 + 25))) : st.bw;                                     // и ещё ~25 свечей истории слева
+  const margin = Math.max(6, Math.floor(cw*0.24/bw)), sh = auto ? margin - fut - 3 : st.shift, anchor = nh - 1 + margin - sh;
+  st.view = {bw, sh};
   const X = i => cw - (anchor - i)*bw - bw/2;
   const i0 = Math.max(0, Math.floor(anchor - cw/bw) - 1);
   let lo = o.ref - o.a, hi = o.ref + o.a;
+  const sl = st.phase === 'res' && e.s ? [e.s[5]*1000, e.s[6]*1000, e.s[7]*1000] : [];   // вход, стоп, тейк сделки сетапа
+  for (const p of sl){ if (p < lo) lo = p; if (p > hi) hi = p; }
   for (let i = i0; i < b.length; i++){ if (X(i) < -bw || X(i) > cw + bw) continue; if (b[i].l < lo) lo = b[i].l; if (b[i].h > hi) hi = b[i].h; }
   const pad = (hi - lo)*0.08; lo -= pad; hi += pad;
   const Y = p => ch - (p - lo)/(hi - lo)*ch;
@@ -250,10 +256,20 @@ function draw(){
     cx.fillStyle = c; cx.fillRect(cw, y - 10, PR, 20); cx.fillStyle = p === o.ref ? '#131722' : '#fff'; cx.textAlign = 'left'; cx.textBaseline = 'middle'; cx.font = '600 12px Inter,system-ui,sans-serif'; cx.fillText(t, cw + 5, y);
   }
   cx.font = '12px Inter,system-ui,sans-serif';
+  // сделка сетапа: вход, стоп и тейк от свечи входа до свечи выхода
+  if (sl.length){
+    const at = t => { const key = Math.floor(t/st.tf); let i = b.length - 1; while (i > 0 && b[i].key > key) i--; return i; };
+    const x0 = X(at(e.s[0])) - bw/2, x1 = X(at(e.s[8])) + bw/2;
+    for (const [p, c, t] of [[sl[1], COL.dn, 'стоп сетапа'], [sl[2], COL.up, 'тейк сетапа'], [sl[0], '#e0e3eb', 'вход']]){
+      const y = Math.round(Y(p)) + .5; cx.strokeStyle = c; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(x0, y); cx.lineTo(x1, y); cx.stroke(); cx.lineWidth = 1;
+      const tx = Math.max(x0 - 6, cx.measureText(t).width + 8); cx.fillStyle = 'rgba(19,23,34,.85)'; cx.fillRect(tx - cx.measureText(t).width - 4, y - 9, cx.measureText(t).width + 8, 18); cx.fillStyle = c; cx.textAlign = 'right'; cx.textBaseline = 'middle'; cx.fillText(t, tx, y);
+    }
+    cx.fillStyle = 'rgba(224,227,235,.08)'; cx.fillRect(x0, Math.min(Y(sl[1]), Y(sl[2])), x1 - x0, Math.abs(Y(sl[1]) - Y(sl[2])));
+  }
   // точка исхода
   if (shown && st.rev >= o.j - e.k + 1 && !o.close){
     const idx = b.length - 1 - countAfter(o.j), p = o.o === 1 ? o.ref + o.a : o.o === -1 ? o.ref - o.a : o.ref + o.a;
-    cx.strokeStyle = COL.gold; cx.lineWidth = 2; cx.beginPath(); cx.arc(X(idx), Y(p), 7, 0, 7); cx.stroke(); cx.lineWidth = 1;
+    cx.strokeStyle = COL.gold; cx.lineWidth = 2; cx.beginPath(); cx.arc(X(idx), Y(p), 7, 0, 7); cx.stroke(); cx.lineWidth = 1; st.hitXY = [X(idx), Y(p), cw, ch];
   }
 }
 function countAfter(j){ const e = st.ep, last = e.k + st.rev - 1, tf = st.tf; let n = 0, key = Math.floor(T[j]/tf); for (let i = j + 1; i <= last; i++){ const q = Math.floor(T[i]/tf); if (q !== key){ n++; key = q; } } return n; }
@@ -262,7 +278,7 @@ function countAfter(j){ const e = st.ep, last = e.k + st.rev - 1, tf = st.tf; le
 function answer(a){
   if (st.phase !== 'ask') return;
   const e = st.ep, o = e.out; st.phase = 'res';
-  st.log.push([T[e.k], e.kind, a, o.o, e.s ? e.s[2] : 0, e.s ? e.s[1] : '', st.tf, Math.round((Date.now() - e.t0)/1000)]);
+  st.log.push([e.s ? e.s[0] : T[e.k], e.kind, a, o.o, e.s ? e.s[2] : 0, e.s ? e.s[1] : '', st.tf, Math.round((Date.now() - e.t0)/1000)]);
   save(); chip();
   const v = $('verdict'); v.className = 'verdict ' + (o.o === 0 ? 'nil' : o.o === a ? 'ok' : 'no'); v.textContent = o.o === 0 ? 'Не засчитано' : o.o === a ? 'Верно' : 'Мимо';
   const usd = (o.a/1000).toFixed(2), mins = (T[o.j] - T[e.k] + 15), dur = mins < 60 ? mins + ' мин' : Math.floor(mins/60) + ' ч' + (mins % 60 ? ' ' + mins % 60 + ' мин' : '');
@@ -270,10 +286,18 @@ function answer(a){
   const d = bk(T[e.k-1] + 15), L2 = 'Момент: ' + WD[d.getUTCDay()] + ' ' + p2(d.getUTCDate()) + '.' + p2(d.getUTCMonth()+1) + '.' + d.getUTCFullYear() + ', ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ' по Бишкеку, цена ' + (o.ref/1000).toFixed(2) + '.';
   let L3 = 'Случайный момент.';
   if (e.s){ const [, s, sd, R, n] = e.s, nm = {A:'A — утренний пробой NY', C:'C — пробой двойной вершины', E:'E — пробой ' + n + '-дневного ' + (sd === 1 ? 'максимума' : 'минимума')}[s] || s;
-    L3 = 'Сетап ' + nm + ', правило: ' + (sd === 1 ? 'BUY' : 'SELL') + '. Сделка по правилам: ' + (R > 0 ? '+' : '') + R.toFixed(2) + 'R.'; }
+    const risk = Math.abs(e.s[5] - e.s[6]), tp = Math.abs(e.s[7] - e.s[5]);
+    L3 = 'Сетап ' + nm + ', правило: ' + (sd === 1 ? 'BUY' : 'SELL') + '. Сделка по правилам: ' + (R > 0 ? '+' : '') + R.toFixed(2) + 'R (стоп $' + risk.toFixed(2) + ', тейк $' + tp.toFixed(2) + ' от входа).';
+    const other = ' У сделки свои стоп и тейк, они не совпадают с линиями квиза, поэтому итог разный.';
+    // кто был раньше — по времени выхода сделки (e.s[8]) и касания линии квиза (T[o.j])
+    if (o.o === sd && R <= -0.95 && e.s[8] <= T[o.j]) L3 += ' Цена пошла в сторону сетапа, но сначала задела его стоп ($' + risk.toFixed(2) + '), и только потом дошла до линии квиза ($' + usd + ').';
+    else if (o.o === sd && R <= -0.95) L3 += ' Цена сначала дошла до линии квиза, но не до тейка сетапа, а потом вернулась к его стопу.';
+    else if ((o.o === sd && R < 0) || (o.o === -sd && R > 0)) L3 += other; }
   const det = $('detail'); det.textContent = ''; for (const t of [L1, L2, L3]){ const s = document.createElement('span'); s.textContent = t; det.appendChild(s); }
   $('ask').hidden = true; $('res').hidden = false;
-  const goal = Math.min(HOR, o.j - e.k + 1 + Math.max(8, Math.round((o.j - e.k + 1)*0.3)));
+  let goal = Math.min(HOR, o.j - e.k + 1 + Math.max(8, Math.round((o.j - e.k + 1)*0.3)));
+  if (e.s) goal = Math.min(HOR + 8, Math.max(goal, lb(T, e.s[8]) - e.k + 4));          // показать и выход сделки сетапа
+  goal = Math.min(goal, N - e.k); e.goal = goal; st.shift = 0; st.panned = false;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now(), dur2 = 900;
   cancelAnimationFrame(st.anim);
   const step = now => { const f = reduce ? 1 : Math.min(1, (now - t0)/dur2); st.rev = Math.max(1, Math.round(goal*f)); draw(); if (f < 1) st.anim = requestAnimationFrame(step); };
@@ -316,16 +340,17 @@ function save(){ try { localStorage.setItem(LS, JSON.stringify(st.log)); } catch
 
 /* ---------- управление ---------- */
 const pts = new Map(); let pinch = null, drag = null;
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, e.clientX); if (pts.size === 1) drag = {x:e.clientX, s:st.shift}; if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = {d:Math.abs(a - b) || 1, w:st.bw}; drag = null; } });
+const takeView = () => { if (st.phase === 'res' && !st.panned && st.view){ st.bw = st.view.bw; st.shift = st.view.sh; st.panned = true; } };
+cv.addEventListener('pointerdown', e => { takeView(); try { cv.setPointerCapture(e.pointerId); } catch(_){} pts.set(e.pointerId, e.clientX); if (pts.size === 1) drag = {x:e.clientX, s:st.shift}; if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = {d:Math.abs(a - b) || 1, w:st.bw}; drag = null; } });
 cv.addEventListener('pointermove', e => {
   if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e.clientX);
   if (pinch && pts.size === 2){ const [a, b] = [...pts.values()]; st.bw = Math.max(2, Math.min(40, pinch.w*(Math.abs(a - b) || 1)/pinch.d)); draw(); }
-  else if (drag){ st.panned = true; st.shift = Math.max(-20, Math.min(650, drag.s + (e.clientX - drag.x)/st.bw)); draw(); }
+  else if (drag){ st.panned = true; st.shift = Math.max(-300, Math.min(650, drag.s + (e.clientX - drag.x)/st.bw)); draw(); }
 });
 const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (pts.size === 1){ const [x] = [...pts.values()]; drag = {x, s:st.shift}; } if (!pts.size) drag = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('wheel', e => { e.preventDefault(); st.bw = Math.max(2, Math.min(40, st.bw*(e.deltaY < 0 ? 1.15 : 1/1.15))); draw(); }, {passive:false});
-cv.addEventListener('dblclick', () => { st.shift = 0; st.bw = defW(); draw(); });
+cv.addEventListener('wheel', e => { e.preventDefault(); takeView(); st.bw = Math.max(2, Math.min(40, st.bw*(e.deltaY < 0 ? 1.15 : 1/1.15))); draw(); }, {passive:false});
+cv.addEventListener('dblclick', () => { st.shift = 0; st.panned = false; st.bw = defW(); draw(); });
 const defW = () => Math.max(4, Math.min(12, Math.round((fig.clientWidth - 62)/110)));
 for (const b of $('tf').children) b.onclick = () => { st.tf = +b.dataset.tf; st.shift = 0; for (const x of $('tf').children) x.setAttribute('aria-pressed', x === b); draw(); };
 for (const b of $('mode').children) b.onclick = () => { st.mode = b.dataset.m; for (const x of $('mode').children) x.setAttribute('aria-pressed', x === b); if (st.phase === 'ask') newEp(); };
@@ -351,7 +376,7 @@ document.addEventListener('keydown', e => {
 });
 new ResizeObserver(() => draw()).observe(fig);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.quizDebug = {outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
+window.quizDebug = {hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
 
 load().then(() => { $('load').remove(); st.bw = defW(); chip(); newEp(); })
       .catch(err => { $('load').textContent = 'Не удалось загрузить свечи: ' + err.message; });
