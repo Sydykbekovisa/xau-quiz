@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Куда пойдёт золото</title>
+<meta name="theme-color" content="#131722">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="XAU квиз">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+/* VOICE: тренажёр трейдера — коротко, честно, без украшений
+   IDEA: терминал TradingView ночью: график решает, кнопки под большим пальцем
+   PICTURE: свечной график золота на всю ширину с двумя линиями-целями
+   COLOUR and TYPE: фон #131722, свечи #26a69a / #ef5350, золото #f0b90b как единственный акцент; Inter
+   LAYOUT: узкая шапка, график занимает экран, ответ внизу; на широком экране всё по центру до 1100px */
+:root{color-scheme:dark;--bg:#131722;--pane:#1e222d;--line:#2a2e39;--ink:#d1d4dc;--mute:#8a8e99;--up:#26a69a;--dn:#ef5350;--gold:#f0b90b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.app{height:100%;max-width:1100px;margin:0 auto;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:8px;padding:8px 10px;flex-wrap:wrap}
+.top{border-bottom:1px solid var(--line)}
+.logo{font-weight:700;color:var(--gold);margin-right:auto;white-space:nowrap}
+.seg{display:flex;background:var(--pane);border-radius:8px;padding:2px}
+.seg button,.chip{font:inherit;font-size:14px;color:var(--mute);background:none;border:0;border-radius:6px;padding:8px 11px;min-height:36px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#363a45;color:#fff}
+.chip{background:var(--pane);color:var(--ink)}
+.chip[aria-pressed=true]{color:var(--gold)}
+.stat{margin-left:auto;font-weight:600}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.fig{position:relative;flex:1;min-height:240px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);padding:20px;text-align:center}
+.panel{border-top:1px solid var(--line);padding:10px 12px 12px}
+.q{margin:0 0 10px;font-size:16px}
+.q b.g{color:var(--up)}.q b.r{color:var(--dn)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big{font:inherit;font-size:18px;font-weight:700;border:0;border-radius:10px;min-height:56px;cursor:pointer;color:#fff}
+.big.up{background:var(--up)}.big.dn{background:var(--dn)}.big.next{background:#363a45;width:100%}
+.big:active{transform:translateY(1px)}
+.sub{display:flex;justify-content:space-between;align-items:center;margin-top:8px;color:var(--mute);font-size:13px;gap:10px}
+.link{font:inherit;font-size:14px;background:none;border:0;color:var(--mute);text-decoration:underline;cursor:pointer;min-height:36px;padding:0}
+.verdict{font-size:22px;font-weight:700;margin:0 0 4px}
+.verdict.ok{color:var(--up)}.verdict.no{color:var(--dn)}.verdict.nil{color:var(--mute)}
+.detail{margin:0 0 10px;color:var(--ink)}
+.detail span{display:block}
+.sheet{position:fixed;inset:0;background:rgba(10,12,18,.82);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet[hidden]{display:none}
+.card{background:var(--pane);width:100%;max-width:560px;max-height:88%;overflow:auto;border-radius:14px 14px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+.card h2{margin:0 0 4px;font-size:20px}
+.big-n{font-size:44px;font-weight:700;line-height:1.05;margin:10px 0 2px}
+.meter{position:relative;height:10px;background:#2a2e39;border-radius:5px;margin:12px 0 4px}
+.meter i{position:absolute;top:0;bottom:0;background:var(--gold);border-radius:5px;opacity:.35}
+.meter b{position:absolute;top:-4px;width:3px;height:18px;background:var(--gold)}
+.meter s{position:absolute;top:-4px;width:1px;height:18px;background:#fff}
+.scale{display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left;white-space:normal}
+th{color:var(--mute);font-weight:400}
+.note{color:var(--mute);font-size:13px;margin:8px 0}
+.acts{display:flex;gap:10px;margin-top:14px}
+.acts .big{flex:1;font-size:16px;min-height:48px}
+.danger{background:none;border:1px solid #5a2a2a;color:var(--dn)}
+@media(max-width:420px){.seg button,.chip{padding:8px 8px;font-size:13px}.logo{font-size:14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="row top">
+    <span class="logo">XAUUSD · квиз</span>
+    <div class="seg" id="mode" role="group" aria-label="Какие моменты">
+      <button data-m="r" aria-pressed="true">Случайные</button><button data-m="s" aria-pressed="false">Сетапы</button><button data-m="x" aria-pressed="false">Всё</button>
+    </div>
+  </div>
+  <div class="row" style="padding-top:6px;padding-bottom:6px">
+    <div class="seg" id="tf" role="group" aria-label="Таймфрейм">
+      <button data-tf="15" aria-pressed="true">15м</button><button data-tf="60" aria-pressed="false">1ч</button><button data-tf="240" aria-pressed="false">4ч</button><button data-tf="1440" aria-pressed="false">1Д</button>
+    </div>
+    <button class="chip" id="ema" aria-pressed="false">EMA 50/200</button>
+    <button class="chip stat" id="statBtn" aria-label="Статистика">0 ответов</button>
+  </div>
+  <div class="fig" id="fig"><canvas id="cv"></canvas><div id="load">Загрузка свечей золота с 2019 года…</div></div>
+  <div class="panel" id="ask">
+    <p class="q" id="q">Подожди секунду…</p>
+    <div class="btns"><button class="big up" id="bUp">▲ Вверх</button><button class="big dn" id="bDn">▼ Вниз</button></div>
+    <div class="sub"><span id="hint">Двигай график пальцем, щипок — масштаб</span><button class="link" id="skip">Пропустить</button></div>
+  </div>
+  <div class="panel" id="res" hidden>
+    <p class="verdict" id="verdict"></p>
+    <p class="detail" id="detail"></p>
+    <button class="big next" id="next">Дальше →</button>
+  </div>
+</div>
+<div class="sheet" id="sheet" hidden>
+  <div class="card" role="dialog" aria-label="Статистика">
+    <h2>Угадываешь лучше монетки?</h2>
+    <div id="stats"></div>
+    <p class="note">Монетка угадывает 50%. Чтобы 55% верных ответов нельзя было списать на везение, нужно около 400 ответов. На 50 ответах и 60% бывают случайно.</p>
+    <p class="note" id="where"></p>
+    <div class="acts"><button class="big next" id="close">Закрыть</button><button class="big danger" id="reset">Сбросить</button></div>
+  </div>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const fig = $('fig'), cv = $('cv'), cx = cv.getContext('2d');
+const COL = {bg:'#131722', grid:'#1f2330', axis:'#8a8e99', up:'#26a69a', dn:'#ef5350', gold:'#f0b90b', e50:'#ff9800', e200:'#2962ff'};
+const WD = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+const HOR = 96;                                   // сутки M15 на исход
+let T, O, H, L, C, N, HK, HA, SET = [];
+const st = {mode:'r', tf:15, ema:false, ep:null, phase:'load', bw:8, shift:0, rev:0, log:[], anim:0};
+
+/* ---------- данные ---------- */
+async function load(){
+  const r = await fetch('candles.bin'); if (!r.ok) throw new Error('файл свечей не найден');
+  const rd = r.body.getReader(); const parts = []; let got = 0;
+  for (;;){ const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = 'Загрузка свечей… ' + (got/1e6).toFixed(1) + ' МБ'; }
+  let b = new Uint8Array(got), o = 0; for (const p of parts){ b.set(p, o); o += p.length; }
+  if (b[0] === 0x1f && b[1] === 0x8b){
+    if (!('DecompressionStream' in window)) throw new Error('браузер устарел: обнови Chrome или Safari');
+    b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  }
+  N = new DataView(b.buffer).getInt32(0, true);
+  const col = i => new Int32Array(b.buffer.slice(4 + i*4*N, 4 + (i+1)*4*N));
+  const dt = col(0), a = col(1), hh = col(2), ll = col(3), cc = col(4);
+  T = new Int32Array(N); O = new Int32Array(N); H = new Int32Array(N); L = new Int32Array(N); C = new Int32Array(N);
+  let t = 0, pc = 0;
+  for (let i = 0; i < N; i++){ t += dt[i]; T[i] = t; const op = pc + a[i]; O[i] = op; H[i] = op + hh[i]; L[i] = op + ll[i]; C[i] = op + cc[i]; pc = C[i]; }
+  // ATR(14) Уайлдера по часам — только по закрытым часам
+  const k = [], at = []; let key = -1, h = 0, l = 0, c = 0, prev = NaN, atr = NaN;
+  const push = () => { const tr = isNaN(prev) ? h - l : Math.max(h, prev) - Math.min(l, prev); atr = isNaN(atr) ? tr : atr + (tr - atr)/14; k.push(key); at.push(atr); prev = c; };
+  for (let i = 0; i < N; i++){ const q = Math.floor(T[i]/60); if (q !== key){ if (key >= 0) push(); key = q; h = H[i]; l = L[i]; } else { if (H[i] > h) h = H[i]; if (L[i] < l) l = L[i]; } c = C[i]; }
+  push(); HK = Int32Array.from(k); HA = Float64Array.from(at);
+  try { SET = await (await fetch('setups.json')).json(); } catch(e){ SET = []; }
+}
+const lb = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi){ const m = (lo+hi) >> 1; if (arr[m] < v) lo = m+1; else hi = m; } return lo; };
+function atrAt(k){ const j = lb(HK, Math.floor(T[k]/60)) - 1; return j >= 0 ? HA[j] : NaN; }
+function outcome(k){
+  const ref = C[k-1], a = atrAt(k), up = ref + a, dn = ref - a, end = Math.min(k + HOR, N);
+  for (let j = k; j < end; j++){ const u = H[j] >= up, w = L[j] <= dn; if (u && w) return {o:0, j, ref, a, tie:true}; if (u) return {o:1, j, ref, a}; if (w) return {o:-1, j, ref, a}; }
+  const j = end - 1; return {o: C[j] > ref ? 1 : C[j] < ref ? -1 : 0, j, ref, a, close:true};
+}
+
+/* ---------- вопросы ---------- */
+function pickRandom(){
+  for (let n = 0; n < 500; n++){
+    const k = 3000 + Math.floor(Math.random()*(N - 3200));
+    if (T[k] - T[k-1] !== 15 || T[k+HOR-1] - T[k] > 1800 || !(atrAt(k) > 0)) continue;
+    return {k, kind:'r'};
+  }
+}
+function pickSetup(){
+  const used = new Set(st.log.filter(x => x[1] === 's').map(x => x[0]));
+  const free = SET.filter(s => !used.has(s[0])); const pool = free.length ? free : SET; if (!pool.length) return pickRandom();
+  for (let n = 0; n < 50; n++){ const s = pool[Math.floor(Math.random()*pool.length)]; const k = lb(T, s[0]); if (k > 1000 && k < N - HOR && T[k] === s[0] && atrAt(k) > 0) return {k, kind:'s', s}; }
+  return pickRandom();
+}
+function newEp(){
+  const m = st.mode === 'x' ? (Math.random() < .5 ? 'r' : 's') : st.mode;
+  const e = m === 's' ? pickSetup() : pickRandom(); e.out = outcome(e.k); e.t0 = Date.now();
+  st.ep = e; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false;
+  const usd = (e.out.a/1000).toFixed(2);
+  $('q').innerHTML = (e.kind === 's' ? 'Здесь сработал бы один из твоих сетапов. ' : '') + 'Что цена заденет раньше: <b class="g">+' + usd + '</b> или <b class="r">−' + usd + '</b>?';
+  $('ask').hidden = false; $('res').hidden = true; draw();
+}
+
+/* ---------- свечи нужного таймфрейма ---------- */
+function bars(){
+  const e = st.ep, tf = st.tf, from = Math.max(0, e.k - Math.ceil(700*tf/15)), to = e.k + st.rev, out = [];
+  let cur = null, nh = 0;
+  for (let i = from; i < to; i++){
+    const key = Math.floor(T[i]/tf);
+    if (!cur || cur.key !== key){ cur = {key, t:key*tf, o:O[i], h:H[i], l:L[i], c:C[i]}; out.push(cur); } else { if (H[i] > cur.h) cur.h = H[i]; if (L[i] < cur.l) cur.l = L[i]; cur.c = C[i]; }
+    if (i === e.k - 1) nh = out.length;
+  }
+  return {b:out, nh};
+}
+function ema(b, n){ const r = new Float64Array(b.length), k = 2/(n+1); let v = b.length ? b[0].c : 0; for (let i = 0; i < b.length; i++){ v = i ? v + k*(b[i].c - v) : b[i].c; r[i] = v; } return r; }
+const bk = t => new Date((t + 360)*60000);           // Бишкек = UTC+6
+const p2 = n => String(n).padStart(2, '0');
+function tlabel(t, tf, full){
+  const d = bk(t), hm = p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes());
+  if (full) return tf >= 1440 ? p2(d.getUTCDate()) + '.' + p2(d.getUTCMonth()+1) + '.' + String(d.getUTCFullYear()).slice(2) : (tf >= 240 ? p2(d.getUTCDate()) + '.' + p2(d.getUTCMonth()+1) + ' ' : '') + hm;
+  return tf >= 1440 ? WD[d.getUTCDay()] : tf >= 240 ? WD[d.getUTCDay()] + ' ' + hm : hm;
+}
+function nice(x){ const p = Math.pow(10, Math.floor(Math.log10(x))), f = x/p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10)*p; }
+
+/* ---------- рисование ---------- */
+function draw(){
+  const dpr = window.devicePixelRatio || 1, W = fig.clientWidth, Hh = fig.clientHeight;
+  if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(Hh*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(Hh*dpr); }
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = COL.bg; cx.fillRect(0, 0, W, Hh);
+  if (!st.ep) return;
+  const {b, nh} = bars(), e = st.ep, o = e.out, PR = 62, PB = 22, cw = W - PR, ch = Hh - PB, bw = st.bw;
+  const margin = Math.max(6, Math.floor(cw*0.24/bw)), sh = st.phase === 'res' && !st.panned ? Math.min(st.shift, margin - (b.length - nh) - 3) : st.shift, anchor = nh - 1 + margin - sh;
+  const X = i => cw - (anchor - i)*bw - bw/2;
+  const i0 = Math.max(0, Math.floor(anchor - cw/bw) - 1);
+  let lo = o.ref - o.a, hi = o.ref + o.a;
+  for (let i = i0; i < b.length; i++){ if (X(i) < -bw || X(i) > cw + bw) continue; if (b[i].l < lo) lo = b[i].l; if (b[i].h > hi) hi = b[i].h; }
+  const pad = (hi - lo)*0.08; lo -= pad; hi += pad;
+  const Y = p => ch - (p - lo)/(hi - lo)*ch;
+  const shown = st.phase === 'res';
+  // сетка и шкала цены
+  const step = nice((hi - lo)/Math.max(3, Math.floor(ch/60)));
+  cx.font = '12px Inter,system-ui,sans-serif'; cx.textBaseline = 'middle'; cx.textAlign = 'left';
+  const base = shown ? 0 : o.ref;                    // до ответа отметки идут от текущей цены: 0, ±10, ±20…
+  for (let p = base + Math.ceil((lo - base)/step)*step; p <= hi; p += step){
+    const y = Math.round(Y(p)) + .5; cx.strokeStyle = COL.grid; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(0, y); cx.lineTo(cw, y); cx.stroke();
+    if (y < 8 || [o.ref - o.a, o.ref, o.ref + o.a].some(q => Math.abs(Y(q) - y) < 16)) continue;   // не залезать под метки линий
+    cx.fillStyle = COL.axis; const v = shown ? (p/1000).toFixed(2) : ((p - o.ref)/1000 > 0 ? '+' : '') + ((p - o.ref)/1000).toFixed(step >= 1000 ? 0 : 1);
+    cx.fillText(v, cw + 6, y);
+  }
+  // шкала времени
+  cx.textAlign = 'center'; cx.textBaseline = 'alphabetic'; const every = Math.max(1, Math.ceil(80/bw));
+  for (let i = i0; i < b.length; i++){
+    const x = X(i); if (x < 0 || x > cw) continue;
+    const first = st.tf < 1440 && i > 0 && Math.floor((b[i].t + 360)/1440) !== Math.floor((b[i-1].t + 360)/1440);
+    if (first && st.tf <= 60){ cx.strokeStyle = '#2a2e39'; cx.setLineDash([2, 4]); cx.beginPath(); cx.moveTo(x - bw/2, 0); cx.lineTo(x - bw/2, ch); cx.stroke(); cx.setLineDash([]); }
+    if (i % every === 0){ cx.fillStyle = COL.axis; cx.fillText(first && st.tf <= 60 ? WD[bk(b[i].t).getUTCDay()] : tlabel(b[i].t, st.tf, shown), x, Hh - 6); }
+  }
+  // будущее справа от черты
+  const xc = X(nh - 1) + bw/2;
+  cx.fillStyle = 'rgba(240,185,11,.04)'; cx.fillRect(xc, 0, cw - xc, ch);
+  cx.strokeStyle = 'rgba(240,185,11,.5)'; cx.setLineDash([4, 4]); cx.beginPath(); cx.moveTo(xc, 0); cx.lineTo(xc, ch); cx.stroke(); cx.setLineDash([]);
+  // EMA
+  if (st.ema) for (const [n, c] of [[50, COL.e50], [200, COL.e200]]){
+    const m = ema(b, n); cx.strokeStyle = c; cx.lineWidth = 1.5; cx.beginPath(); let s = false;
+    for (let i = i0; i < b.length; i++){ if (i < n/2) continue; const x = X(i), y = Y(m[i]); if (!s){ cx.moveTo(x, y); s = true; } else cx.lineTo(x, y); }
+    cx.stroke(); cx.lineWidth = 1;
+  }
+  // свечи
+  const body = Math.max(1, bw*0.7);
+  for (let i = i0; i < b.length; i++){
+    const x = X(i); if (x < -bw || x > cw + bw) continue; const k = b[i], c = k.c >= k.o ? COL.up : COL.dn;
+    cx.strokeStyle = c; cx.fillStyle = c; cx.beginPath(); cx.moveTo(Math.round(x) + .5, Y(k.h)); cx.lineTo(Math.round(x) + .5, Y(k.l)); cx.stroke();
+    const y1 = Y(Math.max(k.o, k.c)), y2 = Y(Math.min(k.o, k.c)); cx.fillRect(x - body/2, y1, body, Math.max(1, y2 - y1));
+  }
+  // линии целей
+  const lines = [[o.ref + o.a, COL.up, '+' + (o.a/1000).toFixed(2)], [o.ref - o.a, COL.dn, '−' + (o.a/1000).toFixed(2)], [o.ref, '#9598a1', shown ? (o.ref/1000).toFixed(2) : '0']];
+  for (const [p, c, t] of lines){
+    const y = Math.round(Y(p)) + .5; cx.strokeStyle = c; cx.setLineDash(p === o.ref ? [2, 3] : [6, 4]); cx.beginPath(); cx.moveTo(0, y); cx.lineTo(cw, y); cx.stroke(); cx.setLineDash([]);
+    cx.fillStyle = c; cx.fillRect(cw, y - 10, PR, 20); cx.fillStyle = p === o.ref ? '#131722' : '#fff'; cx.textAlign = 'left'; cx.textBaseline = 'middle'; cx.font = '600 12px Inter,system-ui,sans-serif'; cx.fillText(t, cw + 5, y);
+  }
+  cx.font = '12px Inter,system-ui,sans-serif';
+  // точка исхода
+  if (shown && st.rev >= o.j - e.k + 1 && !o.close){
+    const idx = b.length - 1 - countAfter(o.j), p = o.o === 1 ? o.ref + o.a : o.o === -1 ? o.ref - o.a : o.ref + o.a;
+    cx.strokeStyle = COL.gold; cx.lineWidth = 2; cx.beginPath(); cx.arc(X(idx), Y(p), 7, 0, 7); cx.stroke(); cx.lineWidth = 1;
+  }
+}
+function countAfter(j){ const e = st.ep, last = e.k + st.rev - 1, tf = st.tf; let n = 0, key = Math.floor(T[j]/tf); for (let i = j + 1; i <= last; i++){ const q = Math.floor(T[i]/tf); if (q !== key){ n++; key = q; } } return n; }
+
+/* ---------- ответ и разбор ---------- */
+function answer(a){
+  if (st.phase !== 'ask') return;
+  const e = st.ep, o = e.out; st.phase = 'res';
+  st.log.push([T[e.k], e.kind, a, o.o, e.s ? e.s[2] : 0, e.s ? e.s[1] : '', st.tf, Math.round((Date.now() - e.t0)/1000)]);
+  save(); chip();
+  const v = $('verdict'); v.className = 'verdict ' + (o.o === 0 ? 'nil' : o.o === a ? 'ok' : 'no'); v.textContent = o.o === 0 ? 'Не засчитано' : o.o === a ? 'Верно' : 'Мимо';
+  const usd = (o.a/1000).toFixed(2), mins = (T[o.j] - T[e.k] + 15), dur = mins < 60 ? mins + ' мин' : Math.floor(mins/60) + ' ч' + (mins % 60 ? ' ' + mins % 60 + ' мин' : '');
+  const L1 = o.tie ? 'Обе линии задеты в одной 15-минутной свече.' : o.close ? 'За сутки цена не дошла ни до одной линии; засчитано по закрытию (' + ((C[o.j] - o.ref)/1000 >= 0 ? '+' : '') + ((C[o.j] - o.ref)/1000).toFixed(2) + ').' : 'Цена дошла до ' + (o.o === 1 ? '+' : '−') + usd + ' за ' + dur + '.';
+  const d = bk(T[e.k-1] + 15), L2 = 'Момент: ' + WD[d.getUTCDay()] + ' ' + p2(d.getUTCDate()) + '.' + p2(d.getUTCMonth()+1) + '.' + d.getUTCFullYear() + ', ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ' по Бишкеку, цена ' + (o.ref/1000).toFixed(2) + '.';
+  let L3 = 'Случайный момент.';
+  if (e.s){ const [, s, sd, R, n] = e.s, nm = {A:'A — утренний пробой NY', C:'C — пробой двойной вершины', E:'E — пробой ' + n + '-дневного ' + (sd === 1 ? 'максимума' : 'минимума')}[s] || s;
+    L3 = 'Сетап ' + nm + ', правило: ' + (sd === 1 ? 'BUY' : 'SELL') + '. Сделка по правилам: ' + (R > 0 ? '+' : '') + R.toFixed(2) + 'R.'; }
+  const det = $('detail'); det.textContent = ''; for (const t of [L1, L2, L3]){ const s = document.createElement('span'); s.textContent = t; det.appendChild(s); }
+  $('ask').hidden = true; $('res').hidden = false;
+  const goal = Math.min(HOR, o.j - e.k + 1 + Math.max(8, Math.round((o.j - e.k + 1)*0.3)));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now(), dur2 = 900;
+  cancelAnimationFrame(st.anim);
+  const step = now => { const f = reduce ? 1 : Math.min(1, (now - t0)/dur2); st.rev = Math.max(1, Math.round(goal*f)); draw(); if (f < 1) st.anim = requestAnimationFrame(step); };
+  st.anim = requestAnimationFrame(step);
+}
+
+/* ---------- статистика ---------- */
+function summary(arr){ const a = arr.filter(x => x[3] !== 0), n = a.length, ok = a.filter(x => x[2] === x[3]).length; return {n, ok, p: n ? ok/n : NaN, up: n ? a.filter(x => x[3] === 1).length/n : NaN, rule: (() => { const r = a.filter(x => x[4]); return r.length ? r.filter(x => x[4] === x[3]).length/r.length : NaN; })()}; }
+const pct = v => isNaN(v) ? '—' : Math.round(v*100) + '%';
+function chip(){ const s = summary(st.log); $('statBtn').textContent = s.n ? s.n + ' · ' + pct(s.p) : '0 ответов'; }
+function showStats(){
+  const s = summary(st.log), box = $('stats'); box.textContent = '';
+  const add = (tag, cls, txt) => { const el = document.createElement(tag); if (cls) el.className = cls; if (txt != null) el.textContent = txt; box.appendChild(el); return el; };
+  add('div', 'big-n', s.n ? pct(s.p) : '—');
+  const z = s.n ? (s.p - .5)/Math.sqrt(.25/s.n) : 0;
+  add('div', null, !s.n ? 'Ответь хотя бы на несколько вопросов.' : s.n < 30 ? 'Верных ' + s.ok + ' из ' + s.n + '. Пока слишком мало ответов для вывода.' : z >= 1.96 ? 'Верных ' + s.ok + ' из ' + s.n + '. Это лучше монетки, и на везение уже не похоже.' : z <= -1.96 ? 'Верных ' + s.ok + ' из ' + s.n + '. Хуже монетки: возможно, ты систематически ждёшь не того.' : 'Верных ' + s.ok + ' из ' + s.n + '. Пока не отличить от угадывания.');
+  if (s.n){ const m = add('div', 'meter'), e = 1.96*Math.sqrt(.25/s.n), x = v => Math.max(0, Math.min(100, (v - .3)/.4*100));
+    const band = document.createElement('i'); band.style.left = x(.5 - e) + '%'; band.style.width = (x(.5 + e) - x(.5 - e)) + '%'; m.appendChild(band);
+    const mid = document.createElement('s'); mid.style.left = '50%'; m.appendChild(mid); const me = document.createElement('b'); me.style.left = 'calc(' + x(s.p) + '% - 1px)'; m.appendChild(me);
+    const sc = add('div', 'scale'); for (const t of ['30%', 'монетка 50%', '70%']){ const q = document.createElement('span'); q.textContent = t; sc.appendChild(q); }
+    add('p', 'note', 'Полоса — где оказывается монетка в 95% случаев при таком числе ответов. Ты — жёлтая черта.'); }
+  const t = add('table'), hd = t.insertRow(); for (const h of ['', 'Ответов', 'Ты', 'Всегда ▲', 'По сетапу']){ const c = document.createElement('th'); c.textContent = h; hd.appendChild(c); }
+  const rows = [['Все', st.log], ['Случайные', st.log.filter(x => x[1] === 'r')], ['Сетапы', st.log.filter(x => x[1] === 's')], ['Посл. 50', st.log.slice(-50)]];
+  for (const [nm, arr] of rows){ const q = summary(arr), r = t.insertRow(); for (const v of [nm, String(q.n), pct(q.p), pct(q.up), pct(q.rule)]) r.insertCell().textContent = v; }
+  add('p', 'note', '«Всегда ▲» — сколько было бы верных, если на эти же вопросы всегда жать «Вверх» (золото долго росло). «По сетапу» — если отвечать так, как говорит сетап. Обгоняй их, а не 50%.');
+  $('where').textContent = 'Ответы хранятся в памяти этого телефона. Если удалить приложение с экрана «Домой», они пропадут.';
+  $('sheet').hidden = false; $('close').focus();
+}
+
+/* ---------- хранение ---------- */
+const LS = 'xauquiz.v1'; let db = null, uid = null, busy = false, dirty = false;
+try { const v = JSON.parse(localStorage.getItem(LS) || '[]'); if (Array.isArray(v)) st.log = v; } catch(e){}
+async function flush(){
+  if (!db) return; if (busy){ dirty = true; return; } busy = true; dirty = false;
+  try { const i = Math.max(0, Math.floor((st.log.length - 1)/2000)); await db.collection('data/users/' + uid).doc('log' + i).set({a: st.log.slice(i*2000, (i+1)*2000)}); }
+  catch(e){ if (e && (e.code === 'invalid_argument' || e.code === 'revoked' || e.code === 'not_granted')) db = null; }
+  busy = false; if (dirty) flush();
+}
+function save(){ try { localStorage.setItem(LS, JSON.stringify(st.log)); } catch(e){} flush(); }
+
+/* ---------- управление ---------- */
+const pts = new Map(); let pinch = null, drag = null;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, e.clientX); if (pts.size === 1) drag = {x:e.clientX, s:st.shift}; if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = {d:Math.abs(a - b) || 1, w:st.bw}; drag = null; } });
+cv.addEventListener('pointermove', e => {
+  if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e.clientX);
+  if (pinch && pts.size === 2){ const [a, b] = [...pts.values()]; st.bw = Math.max(2, Math.min(40, pinch.w*(Math.abs(a - b) || 1)/pinch.d)); draw(); }
+  else if (drag){ st.panned = true; st.shift = Math.max(-20, Math.min(650, drag.s + (e.clientX - drag.x)/st.bw)); draw(); }
+});
+const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (pts.size === 1){ const [x] = [...pts.values()]; drag = {x, s:st.shift}; } if (!pts.size) drag = null; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); st.bw = Math.max(2, Math.min(40, st.bw*(e.deltaY < 0 ? 1.15 : 1/1.15))); draw(); }, {passive:false});
+cv.addEventListener('dblclick', () => { st.shift = 0; st.bw = defW(); draw(); });
+const defW = () => Math.max(4, Math.min(12, Math.round((fig.clientWidth - 62)/110)));
+for (const b of $('tf').children) b.onclick = () => { st.tf = +b.dataset.tf; st.shift = 0; for (const x of $('tf').children) x.setAttribute('aria-pressed', x === b); draw(); };
+for (const b of $('mode').children) b.onclick = () => { st.mode = b.dataset.m; for (const x of $('mode').children) x.setAttribute('aria-pressed', x === b); if (st.phase === 'ask') newEp(); };
+$('ema').onclick = () => { st.ema = !st.ema; $('ema').setAttribute('aria-pressed', st.ema); draw(); };
+$('bUp').onclick = () => answer(1); $('bDn').onclick = () => answer(-1);
+$('skip').onclick = () => { if (st.phase === 'ask') newEp(); };
+$('next').onclick = () => { cancelAnimationFrame(st.anim); newEp(); };
+$('statBtn').onclick = showStats; $('close').onclick = () => { $('sheet').hidden = true; };
+$('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').hidden = true; };
+let armed = 0;
+$('reset').onclick = async () => {
+  if (Date.now() - armed > 4000){ armed = Date.now(); $('reset').textContent = 'Точно сбросить?'; return; }
+  $('reset').textContent = 'Сбросить'; const n = Math.ceil(st.log.length/2000); st.log = [];
+  try { localStorage.removeItem(LS); } catch(e){}
+  if (db) for (let i = 0; i < n; i++){ try { await db.collection('data/users/' + uid).doc('log' + i).delete(); } catch(e){} }
+  chip(); showStats();
+};
+document.addEventListener('keydown', e => {
+  if (!$('sheet').hidden){ if (e.key === 'Escape') $('sheet').hidden = true; return; }
+  if (st.phase === 'ask' && e.key === 'ArrowUp'){ e.preventDefault(); answer(1); }
+  else if (st.phase === 'ask' && e.key === 'ArrowDown'){ e.preventDefault(); answer(-1); }
+  else if (st.phase === 'res' && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); $('next').click(); }
+});
+new ResizeObserver(() => draw()).observe(fig);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.quizDebug = {outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
+
+load().then(() => { $('load').remove(); st.bw = defW(); chip(); newEp(); })
+      .catch(err => { $('load').textContent = 'Не удалось загрузить свечи: ' + err.message; });
+}
+</script>
+</body>
+</html>
