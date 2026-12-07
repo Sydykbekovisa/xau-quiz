@@ -87,7 +87,7 @@ th{color:var(--mute);font-weight:400}
   </div>
   <div class="row" style="padding-top:6px;padding-bottom:6px">
     <div class="seg" id="tf" role="group" aria-label="Таймфрейм">
-      <button data-tf="15" aria-pressed="true">15м</button><button data-tf="60" aria-pressed="false">1ч</button><button data-tf="240" aria-pressed="false">4ч</button><button data-tf="1440" aria-pressed="false">1Д</button>
+      <button data-tf="5" aria-pressed="false">5м</button><button data-tf="15" aria-pressed="true">15м</button><button data-tf="60" aria-pressed="false">1ч</button><button data-tf="240" aria-pressed="false">4ч</button><button data-tf="1440" aria-pressed="false">1Д</button>
     </div>
     <button class="chip" id="ema" aria-pressed="false">EMA 50/200</button>
     <button class="chip stat" id="statBtn" aria-label="Статистика">0 ответов</button>
@@ -148,21 +148,34 @@ function ptAt(ev){                                  // точка под пал�
 }
 
 /* ---------- данные ---------- */
-async function load(){
-  const r = await fetch('candles.bin'); if (!r.ok) throw new Error('файл свечей не найден');
+const EXT = 'bin';                                  // файлы свечей: здесь base64 (.txt), в приложении для телефона — сжатые .bin
+async function getCandles(name, progress){
+  const r = await fetch(name + '.' + EXT); if (!r.ok) throw new Error('файл свечей не найден');
   const rd = r.body.getReader(); const parts = []; let got = 0;
-  for (;;){ const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; $('load').textContent = 'Загрузка свечей… ' + (got/1e6).toFixed(1) + ' МБ'; }
+  for (;;){ const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; progress(got); }
   let b = new Uint8Array(got), o = 0; for (const p of parts){ b.set(p, o); o += p.length; }
+  if (EXT === 'txt'){ const s64 = atob(new TextDecoder().decode(b).trim()); b = new Uint8Array(s64.length); for (let i = 0; i < s64.length; i++) b[i] = s64.charCodeAt(i); }
   if (b[0] === 0x1f && b[1] === 0x8b){
     if (!('DecompressionStream' in window)) throw new Error('браузер устарел: обнови Chrome или Safari');
     b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   }
-  N = new DataView(b.buffer).getInt32(0, true);
-  const col = i => new Int32Array(b.buffer.slice(4 + i*4*N, 4 + (i+1)*4*N));
-  const dt = col(0), a = col(1), hh = col(2), ll = col(3), cc = col(4);
-  T = new Int32Array(N); O = new Int32Array(N); H = new Int32Array(N); L = new Int32Array(N); C = new Int32Array(N);
+  const n = new DataView(b.buffer).getInt32(0, true), col = i => new Int32Array(b.buffer.slice(4 + i*4*n, 4 + (i+1)*4*n));
+  const dt = col(0), a = col(1), hh = col(2), ll = col(3), cc = col(4), D = {N:n, T:new Int32Array(n), O:new Int32Array(n), H:new Int32Array(n), L:new Int32Array(n), C:new Int32Array(n)};
   let t = 0, pc = 0;
-  for (let i = 0; i < N; i++){ t += dt[i]; T[i] = t; const op = pc + a[i]; O[i] = op; H[i] = op + hh[i]; L[i] = op + ll[i]; C[i] = op + cc[i]; pc = C[i]; }
+  for (let i = 0; i < n; i++){ t += dt[i]; D.T[i] = t; const op = pc + a[i]; D.O[i] = op; D.H[i] = op + hh[i]; D.L[i] = op + ll[i]; D.C[i] = op + cc[i]; pc = D.C[i]; }
+  return D;
+}
+// 5-минутки грузятся только при первом нажатии «5м»; вопросы и ответы по-прежнему считаются по 15-минуткам
+let M5 = null, M5p = null;
+function load5(){
+  if (!M5p) M5p = getCandles('candles5', got => { st.msg5 = 'Загрузка 5-минуток… ' + (got/1e6).toFixed(1) + ' МБ'; draw(); })
+    .then(D => { M5 = D; st.msg5 = ''; draw(); }).catch(err => { M5p = null; st.msg5 = 'Не удалось загрузить 5-минутки: ' + err.message; draw(); });
+  return M5p;
+}
+const has5 = e => M5 && T[e.k - 1] >= M5.T[0] && T[e.k - 1] <= M5.T[M5.N - 1];
+async function load(){
+  const D = await getCandles('candles', got => { $('load').textContent = 'Загрузка свечей… ' + (got/1e6).toFixed(1) + ' МБ'; });
+  ({N, T, O, H, L, C} = D);
   // ATR(14) Уайлдера по часам — только по закрытым часам
   const k = [], at = []; let key = -1, h = 0, l = 0, c = 0, prev = NaN, atr = NaN;
   const push = () => { const tr = isNaN(prev) ? h - l : Math.max(h, prev) - Math.min(l, prev); atr = isNaN(atr) ? tr : atr + (tr - atr)/14; k.push(key); at.push(atr); prev = c; };
@@ -204,6 +217,11 @@ function newEp(){
 
 /* ---------- свечи нужного таймфрейма ---------- */
 function bars(){
+  if (st.tf === 5){                                 // 5-минутки: до момента вопроса, после ответа — до последней открытой 15-минутки
+    const e = st.ep, M = M5, tq = T[e.k], t0 = T[Math.max(0, e.k - 234)], tEnd = st.rev ? T[Math.min(N, e.k + st.rev) - 1] + 15 : tq, out = []; let nh = 0;
+    for (let i = lb(M.T, t0); i < M.N && M.T[i] < tEnd; i++){ out.push({key: Math.floor(M.T[i]/5), t: M.T[i], o: M.O[i], h: M.H[i], l: M.L[i], c: M.C[i]}); if (M.T[i] < tq) nh = out.length; }
+    return {b: out, nh};
+  }
   const e = st.ep, tf = st.tf, from = Math.max(0, e.k - Math.ceil(700*tf/15)), to = Math.min(N, e.k + st.rev), out = [];
   let cur = null, nh = 0;
   for (let i = from; i < to; i++){
@@ -229,6 +247,13 @@ function draw(){
   if (cv.width !== Math.round(W*dpr) || cv.height !== Math.round(Hh*dpr)){ cv.width = Math.round(W*dpr); cv.height = Math.round(Hh*dpr); }
   cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = COL.bg; cx.fillRect(0, 0, W, Hh);
   if (!st.ep) return;
+  if (st.tf === 5 && !has5(st.ep)){                 // 5-минуток ещё нет (грузятся) или нет для этой даты
+    st.map = null; cx.fillStyle = COL.axis; cx.font = '14px Inter,system-ui,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    const t = st.msg5 || (M5 ? '5-минутки есть с ' + tlabel(M5.T[0], 1440, true) + ' по ' + tlabel(M5.T[M5.N - 1], 1440, true) + '. Для этой даты выбери 15м.' : 'Загрузка 5-минуток…');
+    const words = t.split(' '), lines = []; let s = '';
+    for (const w of words){ if (cx.measureText(s + ' ' + w).width > W - 40 && s){ lines.push(s); s = w; } else s = s ? s + ' ' + w : w; } lines.push(s);
+    lines.forEach((q, i) => cx.fillText(q, W/2, Hh/2 + (i - (lines.length - 1)/2)*20)); return;
+  }
   const {b, nh} = bars(), e = st.ep, o = e.out, PR = 62, PB = 22, cw = W - PR, ch = Hh - PB, auto = st.phase === 'res' && !st.panned;
   const fut = auto ? Math.floor(T[Math.min(e.k + e.goal - 1, N - 1)]/st.tf) - Math.floor(T[e.k - 1]/st.tf) : 0;   // сколько свечей займёт весь исход
   const bw = auto ? Math.max(2, Math.min(st.bw, cw/(fut + 3 + 25))) : st.bw;                                     // и ещё ~25 свечей истории слева
@@ -323,8 +348,11 @@ function draw(){
   cx.restore(); cx.font = '12px Inter,system-ui,sans-serif';
   // точка исхода
   if (shown && st.rev >= o.j - e.k + 1 && !o.close){
-    const idx = b.length - 1 - countAfter(o.j), p = o.o === 1 ? o.ref + o.a : o.o === -1 ? o.ref - o.a : o.ref + o.a;
-    cx.strokeStyle = COL.gold; cx.lineWidth = 2; cx.beginPath(); cx.arc(X(idx), Y(p), 7, 0, 7); cx.stroke(); cx.lineWidth = 1; st.hitXY = [X(idx), Y(p), cw, ch];
+    const p = o.o === 1 ? o.ref + o.a : o.o === -1 ? o.ref - o.a : o.ref + o.a; let idx;
+    if (st.tf === 5){ const t1 = T[o.j]; idx = -1;          // какая из трёх 5-минуток внутри 15-минутки исхода первой задела линию
+      for (let i = 0; i < b.length; i++){ if (b[i].t < t1 || b[i].t >= t1 + 15) continue; if (idx < 0) idx = i; if (o.o === -1 ? b[i].l <= p : b[i].h >= p){ idx = i; break; } } }
+    else idx = b.length - 1 - countAfter(o.j);
+    if (idx >= 0){ cx.strokeStyle = COL.gold; cx.lineWidth = 2; cx.beginPath(); cx.arc(X(idx), Y(p), 7, 0, 7); cx.stroke(); cx.lineWidth = 1; st.hitXY = [X(idx), Y(p), cw, ch]; }
   }
 }
 function countAfter(j){ const e = st.ep, last = e.k + st.rev - 1, tf = st.tf; let n = 0, key = Math.floor(T[j]/tf); for (let i = j + 1; i <= last; i++){ const q = Math.floor(T[i]/tf); if (q !== key){ n++; key = q; } } return n; }
@@ -416,7 +444,7 @@ cv.addEventListener('pointerdown', e => { takeView();
   if (st.cur && st.cur.down != null) return;
   try { cv.setPointerCapture(e.pointerId); } catch(_){} pts.set(e.pointerId, e.clientX); if (pts.size === 1) drag = {x:e.clientX, s:st.shift}; if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = {d:Math.abs(a - b) || 1, w:st.bw}; drag = null; } });
 cv.addEventListener('pointermove', e => {
-  if (st.cur && (st.cur.down === e.pointerId || (st.cur.down == null && e.pointerType === 'mouse'))){ st.cur.b = ptAt(e); draw(); return; }
+  if (st.cur && st.map && (st.cur.down === e.pointerId || (st.cur.down == null && e.pointerType === 'mouse'))){ st.cur.b = ptAt(e); draw(); return; }
   if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e.clientX);
   if (pinch && pts.size === 2){ const [a, b] = [...pts.values()]; st.bw = Math.max(2, Math.min(40, pinch.w*(Math.abs(a - b) || 1)/pinch.d)); draw(); }
   else if (drag){ st.panned = true; st.shift = Math.max(-300, Math.min(650, drag.s + (e.clientX - drag.x)/st.bw)); draw(); }
@@ -432,7 +460,7 @@ cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); takeView(); st.bw = Math.max(2, Math.min(40, st.bw*(e.deltaY < 0 ? 1.15 : 1/1.15))); draw(); }, {passive:false});
 cv.addEventListener('dblclick', () => { st.shift = 0; st.panned = false; st.bw = defW(); draw(); });
 const defW = () => Math.max(4, Math.min(12, Math.round((fig.clientWidth - 62)/110)));
-for (const b of $('tf').children) b.onclick = () => { st.tf = +b.dataset.tf; st.shift = 0; for (const x of $('tf').children) x.setAttribute('aria-pressed', x === b); draw(); };
+for (const b of $('tf').children) b.onclick = () => { st.tf = +b.dataset.tf; st.shift = 0; if (st.tf === 5 && !M5) load5(); for (const x of $('tf').children) x.setAttribute('aria-pressed', x === b); draw(); };
 for (const b of $('mode').children) b.onclick = () => { st.mode = b.dataset.m; for (const x of $('mode').children) x.setAttribute('aria-pressed', x === b); if (st.phase === 'ask') newEp(); };
 $('ema').onclick = () => { st.ema = !st.ema; $('ema').setAttribute('aria-pressed', st.ema); draw(); };
 for (const x of $('tools').querySelectorAll('[data-tool]')) x.onclick = () => setTool(st.tool === x.dataset.tool ? null : x.dataset.tool);
@@ -462,7 +490,7 @@ document.addEventListener('keydown', e => {
 });
 new ResizeObserver(() => draw()).observe(fig);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.quizDebug = {draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
+window.quizDebug = {m5: () => M5 && {N: M5.N, t0: M5.T[0], t1: M5.T[M5.N - 1]}, setEp: k => { st.ep = {k, kind:'r', out: outcome(k), t0: Date.now()}; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; $('ask').hidden = false; $('res').hidden = true; draw(); }, draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
 
 load().then(() => { $('load').remove(); st.bw = defW(); chip(); newEp(); })
       .catch(err => { $('load').textContent = 'Не удалось загрузить свечи: ' + err.message; });
