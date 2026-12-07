@@ -203,7 +203,9 @@ function draw(){
   const {b, nh} = bars(), e = st.ep, o = e.out, PR = 62, PB = 22, cw = W - PR, ch = Hh - PB, auto = st.phase === 'res' && !st.panned;
   const fut = auto ? Math.floor(T[Math.min(e.k + e.goal - 1, N - 1)]/st.tf) - Math.floor(T[e.k - 1]/st.tf) : 0;   // сколько свечей займёт весь исход
   const bw = auto ? Math.max(2, Math.min(st.bw, cw/(fut + 3 + 25))) : st.bw;                                     // и ещё ~25 свечей истории слева
-  const margin = Math.max(6, Math.floor(cw*0.24/bw)), sh = auto ? margin - fut - 3 : st.shift, anchor = nh - 1 + margin - sh;
+  const margin = Math.max(6, Math.floor(cw*0.24/bw));
+  if (!auto){ const minSh = nh - 1 + margin - (b.length - 1) - Math.floor(cw*0.5/bw); if (st.shift < minSh) st.shift = minSh; }   // пустое место справа — не больше половины экрана, как в MT5
+  const sh = auto ? margin - fut - 3 : st.shift, anchor = nh - 1 + margin - sh;
   st.view = {bw, sh};
   const X = i => cw - (anchor - i)*bw - bw/2;
   const i0 = Math.max(0, Math.floor(anchor - cw/bw) - 1);
