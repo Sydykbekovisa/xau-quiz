@@ -40,6 +40,15 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .tools{position:absolute;left:6px;top:6px;display:flex;flex-direction:column;gap:4px;z-index:2}
 .tools button{width:36px;height:36px;padding:0;border:0;border-radius:8px;background:rgba(30,34,45,.92);color:var(--ink);display:grid;place-items:center;cursor:pointer}
 .tools button[aria-pressed=true]{background:#363a45;color:var(--gold)}
+.tools button.sel{background:rgba(54,58,69,.95);color:var(--gold)}
+.tools button[hidden]{display:none}
+.fibset{position:absolute;left:48px;top:6px;z-index:3;background:rgba(30,34,45,.97);border:1px solid #2a2e39;border-radius:10px;padding:6px 10px 8px;max-height:calc(100% - 12px);overflow:auto;font-size:14px;color:var(--ink);max-width:calc(100% - 60px)}
+.fibset .fs-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px}
+.fibset .fs-h button{font:inherit;background:none;border:0;color:var(--mute);min-width:32px;min-height:32px;cursor:pointer}
+#fibLv{display:grid;grid-template-columns:1fr 1fr 1fr;column-gap:12px}
+.fibset label{display:flex;align-items:center;gap:6px;min-height:32px;cursor:pointer;white-space:nowrap}
+.fibset input{width:18px;height:18px;margin:0;accent-color:var(--gold)}
+.fibset .sw{width:12px;height:3px;border-radius:2px}
 .tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);padding:20px;text-align:center}
 .panel{border-top:1px solid var(--line);padding:10px 12px 12px}
@@ -97,8 +106,16 @@ th{color:var(--mute);font-weight:400}
       <button data-tool="line" aria-pressed="false" aria-label="Трендовая линия" title="Трендовая линия"><svg viewBox="0 0 20 20"><path d="M4.5 15.5L15.5 4.5"/><circle cx="4" cy="16" r="1.8"/><circle cx="16" cy="4" r="1.8"/></svg></button>
       <button data-tool="fib" aria-pressed="false" aria-label="Коррекция Фибоначчи" title="Коррекция Фибоначчи"><svg viewBox="0 0 20 20"><path d="M2.5 4h15M2.5 8.5h15M2.5 12h15M2.5 16h15"/><path d="M4 16L16 4" stroke-dasharray="1.5 2"/></svg></button>
       <button id="magnet" aria-pressed="false" aria-label="Магнит: точки цепляются за открытие, максимум, минимум и закрытие свечи" title="Магнит"><svg viewBox="0 0 20 20"><path d="M4.5 3v7.5a5.5 5.5 0 0 0 11 0V3"/><path d="M8 3v7.5a2 2 0 0 0 4 0V3"/><path d="M4.5 6.5H8M12 6.5h3.5"/></svg></button>
-      <button id="undo" aria-label="Убрать последний рисунок" title="Убрать последний рисунок"><svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4"/><path d="M3 9h8.5a4.5 4.5 0 0 1 0 9H9"/></svg></button>
+      <button id="undo" aria-label="Отменить последнее действие" title="Отменить (Ctrl+Z)"><svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4"/><path d="M3 9h8.5a4.5 4.5 0 0 1 0 9H9"/></svg></button>
       <button id="clr" aria-label="Стереть все рисунки" title="Стереть все рисунки"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/></svg></button>
+      <button id="del" class="sel" hidden aria-label="Удалить выбранный рисунок" title="Удалить выбранный (Delete)"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11M8.5 9.5l3 4M11.5 9.5l-3 4"/></svg></button>
+      <button id="fset" class="sel" hidden aria-pressed="false" aria-label="Настройки Фибоначчи" title="Настройки Фибоначчи"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg></button>
+    </div>
+    <div class="fibset" id="fibset" hidden role="dialog" aria-label="Настройки Фибоначчи">
+      <div class="fs-h"><b>Уровни Фибоначчи</b><button id="fibClose" aria-label="Закрыть">✕</button></div>
+      <div id="fibLv"></div>
+      <label><input type="checkbox" id="fibExt">Продлить линии вправо</label>
+      <label><input type="checkbox" id="fibRev">Развернуть (0 и 1 местами)</label>
     </div>
     <div id="load">Загрузка свечей золота с 2019 года…</div></div>
   <div class="panel" id="ask">
@@ -132,7 +149,14 @@ let T, O, H, L, C, N, HK, HA, SET = [];
 const st = {mode:'r', tf:15, ema:false, ep:null, phase:'load', bw:8, shift:0, rev:0, log:[], anim:0, draws:[], cur:null, tool:null, magnet:false, map:null};
 try { st.magnet = localStorage.getItem('xauquiz.magnet') === '1'; } catch(e){}
 /* ---------- рисунки: точки хранятся как время (минуты UTC) и цена, поэтому не сдвигаются при прокрутке, масштабе и смене таймфрейма ---------- */
-const FIB = [[0, '#787b86'], [0.236, '#f23645'], [0.382, '#ff9800'], [0.5, '#4caf50'], [0.618, '#089981'], [0.786, '#00bcd4'], [1, '#787b86']];
+const FIB = [[-0.618, '#e91e63'], [-0.272, '#9c27b0'], [0, '#787b86'], [0.236, '#f23645'], [0.382, '#ff9800'], [0.5, '#4caf50'], [0.618, '#089981'], [0.705, '#26c6da'], [0.786, '#00bcd4'], [1, '#787b86'], [1.272, '#81c784'], [1.618, '#2962ff'], [2.618, '#f23645']];
+st.fib = {lv:[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1], ext:false, rev:false};      // настройки новых Фибоначчи (как в последней изменённой)
+try { const v = JSON.parse(localStorage.getItem('xauquiz.fib') || 'null'); if (v && Array.isArray(v.lv)) st.fib = v; } catch(e){}
+const HIST = [];                                    // для «отменить»: снимки рисунков до каждого изменения
+const fibLv = d => FIB.filter(([v]) => (d.lv || st.fib.lv).includes(v));
+const fibP = (d, v) => d.rev ? d.a.p + (d.b.p - d.a.p)*v : d.b.p + (d.a.p - d.b.p)*v;   // 0 — у второй точки, 1 — у первой
+const sx = f => st.map.cw - (st.map.anchor - f)*st.map.bw - st.map.bw/2, sy = p => st.map.ch - (p - st.map.lo)/(st.map.hi - st.map.lo)*st.map.ch;
+const rel = ev => { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
 function fOfT(t){                                   // время -> дробный номер свечи на экране (центр свечи i = i)
   const b = st.map.b, n = b.length, tf = st.tf; if (!n) return 0;
   if (t < b[0].t) return (t - b[0].t)/tf - 0.5;
@@ -140,11 +164,31 @@ function fOfT(t){                                   // время -> дробн�
   const fr = (t - b[lo].t)/tf; return lo + (lo === n - 1 ? fr : Math.min(fr, 0.999)) - 0.5;
 }
 function tOfF(f){ const b = st.map.b, i = Math.max(0, Math.min(b.length - 1, Math.round(f))); return b[i].t + (f - i + 0.5)*st.tf; }
-function ptAt(ev){                                  // точка под пальцем; с магнитом — ближайшая из O/H/L/C свечи под пальцем
-  const m = st.map, r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-  let f = m.anchor - (m.cw - m.bw/2 - x)/m.bw, p = m.lo + (m.ch - y)/m.ch*(m.hi - m.lo);
-  if (st.magnet){ const i = Math.round(f); if (i >= 0 && i < m.b.length){ const k = m.b[i]; f = i; p = [k.o, k.h, k.l, k.c].reduce((a, q) => Math.abs(q - p) < Math.abs(a - p) ? q : a); } }
+function ptXY(x, y, touch){                         // точка на экране -> {время, цена}; время всегда по свече, как в TradingView
+  const m = st.map; let f = Math.round(m.anchor - (m.cw - m.bw/2 - x)/m.bw), p = m.lo + (m.ch - y)/m.ch*(m.hi - m.lo);
+  if (st.magnet){                                   // магнит: ближайшая на экране из O/H/L/C соседних свечей — точка прилипает к фитилю или телу
+    const R = Math.max(1, Math.ceil((touch ? 24 : 14)/m.bw)); let bd = Infinity;
+    for (let i = Math.max(0, f - R); i <= Math.min(m.b.length - 1, f + R); i++){ const k = m.b[i];
+      for (const q of [k.h, k.l, k.o, k.c]){ const d = Math.hypot(sx(i) - x, sy(q) - y); if (d < bd){ bd = d; f = i; p = q; } } }
+  }
   return {t: tOfF(f), p};
+}
+const ptAt = ev => ptXY(...rel(ev), ev.pointerType !== 'mouse');
+function hitDraw(x, y, touch){                      // что под пальцем: точка рисунка (a/b) или сам рисунок (body); выбранный — первым
+  const tol = touch ? 22 : 9, list = st.draws.slice().reverse();
+  if (st.sel && list.includes(st.sel)){ list.splice(list.indexOf(st.sel), 1); list.unshift(st.sel); }
+  for (const d of list) for (const part of ['b', 'a']) if (Math.hypot(sx(fOfT(d[part].t)) - x, sy(d[part].p) - y) <= tol) return {d, part};
+  const seg = (x1, y1, x2, y2) => { const L2 = (x2 - x1)**2 + (y2 - y1)**2, u = L2 ? Math.max(0, Math.min(1, ((x - x1)*(x2 - x1) + (y - y1)*(y2 - y1))/L2)) : 0; return Math.hypot(x - x1 - u*(x2 - x1), y - y1 - u*(y2 - y1)); };
+  const tl = touch ? 14 : 6;
+  for (const d of list){
+    const xa = sx(fOfT(d.a.t)), ya = sy(d.a.p), xb = sx(fOfT(d.b.t)), yb = sy(d.b.p);
+    if (seg(xa, ya, xb, yb) <= tl) return {d, part:'body'};
+    if (d.k !== 'fib') continue;
+    const x0 = Math.min(xa, xb), x1 = d.ext ? st.map.cw : Math.max(xa, xb), ys = fibLv(d).map(([v]) => sy(fibP(d, v)));
+    if (x < x0 - tl || x > x1 + tl) continue;
+    if (ys.some(q => Math.abs(q - y) <= tl) || (d === st.sel && y >= Math.min(...ys) && y <= Math.max(...ys))) return {d, part:'body'};
+  }
+  return null;
 }
 
 /* ---------- данные ---------- */
@@ -209,7 +253,7 @@ function pickSetup(){
 function newEp(){
   const m = st.mode === 'x' ? (Math.random() < .5 ? 'r' : 's') : st.mode;
   const e = m === 's' ? pickSetup() : pickRandom(); e.out = outcome(e.k); e.t0 = Date.now();
-  st.ep = e; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; st.draws = []; st.cur = null;
+  st.ep = e; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; st.draws = []; st.cur = null; st.sel = null; st.edit = null; HIST.length = 0; updTools();
   const usd = (e.out.a/1000).toFixed(2);
   $('q').innerHTML = (e.kind === 's' ? (e.s[1] === 'E' ? 'Последняя свеча пробила многодневный уровень, стоп-ордер сработал. ' : 'Здесь сработал один из твоих сетапов. ') : '') + 'Что цена заденет раньше: <b class="g">+' + usd + '</b> или <b class="r">−' + usd + '</b>?';
   $('ask').hidden = false; $('res').hidden = true; draw();
@@ -328,21 +372,21 @@ function draw(){
   cx.save(); cx.beginPath(); cx.rect(0, 0, cw, ch); cx.clip();
   for (const d of st.cur ? st.draws.concat([st.cur]) : st.draws){
     const xa = XT(d.a.t), ya = Y(d.a.p), xb = XT(d.b.t), yb = Y(d.b.p);
-    if (d.k === 'line'){ cx.strokeStyle = '#2962ff'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(xa, ya); cx.lineTo(xb, yb); cx.stroke(); }
+    if (d.k === 'line'){ cx.strokeStyle = '#2962ff'; cx.lineWidth = d === st.sel ? 3 : 2; cx.beginPath(); cx.moveTo(xa, ya); cx.lineTo(xb, yb); cx.stroke(); }
     else {
-      const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), w = Math.max(x1 - x0, 1), lev = lv => d.b.p + (d.a.p - d.b.p)*lv;
-      for (let j = 1; j < FIB.length; j++){ const y1 = Y(lev(FIB[j-1][0])), y2 = Y(lev(FIB[j][0])); cx.fillStyle = FIB[j][1] + '1a'; cx.fillRect(x0, Math.min(y1, y2), w, Math.abs(y2 - y1)); }
+      const LV = fibLv(d), x0 = Math.min(xa, xb), x1 = d.ext ? cw : Math.max(xa, xb), w = Math.max(x1 - x0, 1), lev = lv => fibP(d, lv);
+      for (let j = 1; j < LV.length; j++){ const y1 = Y(lev(LV[j-1][0])), y2 = Y(lev(LV[j][0])); cx.fillStyle = LV[j][1] + '1a'; cx.fillRect(x0, Math.min(y1, y2), w, Math.abs(y2 - y1)); }
       cx.setLineDash([4, 4]); cx.strokeStyle = 'rgba(149,152,161,.7)'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(xa, ya); cx.lineTo(xb, yb); cx.stroke(); cx.setLineDash([]);
       cx.font = '11px Inter,system-ui,sans-serif'; cx.textBaseline = 'bottom';
-      for (const [lv, c] of FIB){
-        const y = Math.round(Y(lev(lv))) + .5; cx.strokeStyle = c; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(x0, y); cx.lineTo(x1, y); cx.stroke();
+      for (const [lv, c] of LV){
+        const y = Math.round(Y(lev(lv))) + .5; cx.strokeStyle = c; cx.lineWidth = d === st.sel ? 2 : 1.5; cx.beginPath(); cx.moveTo(x0, y); cx.lineTo(x1, y); cx.stroke();
         const t = lv + ' (' + fmtP(lev(lv)) + ')', tw = cx.measureText(t).width, tx = x0 - tw - 6 >= 2 ? x0 - tw - 4 : x0 + 4;
         cx.fillStyle = 'rgba(19,23,34,.8)'; cx.fillRect(tx - 2, y - 14, tw + 4, 13);
         cx.fillStyle = c; cx.textAlign = 'left'; cx.fillText(t, tx, y - 1);
       }
     }
     cx.lineWidth = 1.5;
-    if (d === st.cur) for (const [x, y] of [[xa, ya], [xb, yb]]){ cx.fillStyle = COL.bg; cx.strokeStyle = d.k === 'line' ? '#2962ff' : '#d1d4dc'; cx.beginPath(); cx.arc(x, y, 5, 0, 7); cx.fill(); cx.stroke(); }
+    if (d === st.cur || d === st.sel) for (const [x, y] of [[xa, ya], [xb, yb]]){ cx.fillStyle = COL.bg; cx.strokeStyle = d.k === 'line' ? '#2962ff' : '#d1d4dc'; cx.lineWidth = 2; cx.beginPath(); cx.arc(x, y, 6, 0, 7); cx.fill(); cx.stroke(); }
     cx.lineWidth = 1;
   }
   cx.restore(); cx.font = '12px Inter,system-ui,sans-serif';
@@ -425,26 +469,61 @@ function save(){ try { localStorage.setItem(LS, JSON.stringify(st.log)); } catch
 const pts = new Map(); let pinch = null, drag = null;
 const takeView = () => { if (st.phase === 'res' && !st.panned && st.view){ st.bw = st.view.bw; st.shift = st.view.sh; st.panned = true; } };
 const HINT = $('hint').textContent;
+function updTools(){                                // кнопки «удалить выбранный» и «настройки Фибоначчи» — только когда что-то выбрано
+  const s = st.sel && st.draws.includes(st.sel) ? st.sel : (st.sel = null);
+  $('del').hidden = !s; $('fset').hidden = !s || s.k !== 'fib'; if (!s || s.k !== 'fib') $('fibset').hidden = true;
+  $('fset').setAttribute('aria-pressed', !$('fibset').hidden);
+  if (!st.tool) $('hint').textContent = s ? 'Тяни точки или сам рисунок' : HINT;
+  if (s && s.k === 'fib' && !$('fibset').hidden) fillFib();
+}
+const snap = () => { HIST.push(JSON.stringify(st.draws)); if (HIST.length > 100) HIST.shift(); };
 function setTool(t){
-  st.tool = t; st.cur = null; cv.classList.toggle('drawing', !!t);
+  st.tool = t; st.cur = null; cv.classList.toggle('drawing', !!t); if (t) st.sel = null;
   for (const x of $('tools').querySelectorAll('[data-tool]')) x.setAttribute('aria-pressed', x.dataset.tool === t);
-  $('hint').textContent = t ? 'Проведи пальцем от первой точки до второй или нажми на две точки' : HINT; draw();
+  $('hint').textContent = t ? 'Проведи пальцем от первой точки до второй или нажми на две точки' : HINT; updTools(); draw();
 }
-function finishDraw(){                              // слишком короткий рисунок (случайное касание) не сохраняем
-  const c = st.cur, m = st.map; st.cur = null;
-  if (c && Math.hypot((fOfT(c.b.t) - fOfT(c.a.t))*m.bw, (c.b.p - c.a.p)/(m.hi - m.lo)*m.ch) >= 6) st.draws.push({k:c.k, a:c.a, b:c.b});
-  setTool(null);
+function finishDraw(){                              // слишком короткий рисунок (случайное касание) не сохраняем; новый рисунок сразу выбран
+  const c = st.cur, m = st.map; st.cur = null; let d = null;
+  if (c && Math.hypot((fOfT(c.b.t) - fOfT(c.a.t))*m.bw, (c.b.p - c.a.p)/(m.hi - m.lo)*m.ch) >= 6){
+    snap(); d = {k:c.k, a:c.a, b:c.b}; if (c.k === 'fib') Object.assign(d, {lv: st.fib.lv.slice(), ext: st.fib.ext, rev: st.fib.rev}); st.draws.push(d); }
+  setTool(null); st.sel = d; updTools(); draw();
 }
+function delSel(){ if (!st.sel) return; snap(); st.draws = st.draws.filter(d => d !== st.sel); st.sel = null; updTools(); draw(); }
+function undo(){ if (st.cur){ st.cur = null; draw(); return; } if (!HIST.length) return; st.draws = JSON.parse(HIST.pop()); st.sel = null; st.edit = null; updTools(); draw(); }
 cv.addEventListener('pointerdown', e => { takeView();
+  if (st.edit) return;
   if (st.tool && st.map && !pts.size){                // рисование: тянуть от точки к точке или два касания
     try { cv.setPointerCapture(e.pointerId); } catch(_){} const P = ptAt(e);
-    if (!st.cur) st.cur = {k:st.tool, a:P, b:P, x:e.clientX, y:e.clientY}; else st.cur.b = P;
+    if (!st.cur) st.cur = Object.assign({k:st.tool, a:P, b:P, x:e.clientX, y:e.clientY}, st.tool === 'fib' ? {lv: st.fib.lv, ext: st.fib.ext, rev: st.fib.rev} : {}); else st.cur.b = P;
     st.cur.down = e.pointerId; draw(); return;
   }
   if (st.cur && st.cur.down != null) return;
-  try { cv.setPointerCapture(e.pointerId); } catch(_){} pts.set(e.pointerId, e.clientX); if (pts.size === 1) drag = {x:e.clientX, s:st.shift}; if (pts.size === 2){ const [a, b] = [...pts.values()]; pinch = {d:Math.abs(a - b) || 1, w:st.bw}; drag = null; } });
+  st.tap = null;
+  if (!st.tool && st.map && !pts.size){               // правка: точку или весь рисунок тянем; на телефоне сначала нажать на рисунок, чтобы выбрать
+    const [x, y] = rel(e), touch = e.pointerType !== 'mouse', h = hitDraw(x, y, touch);
+    if (h && (h.d === st.sel || !touch)){
+      try { cv.setPointerCapture(e.pointerId); } catch(_){}
+      const d = h.d, E = st.edit = {id: e.pointerId, d, part: h.part, x, y, touch, a: d.a, b: d.b, fa: fOfT(d.a.t), fb: fOfT(d.b.t), moved: false, was: JSON.stringify(st.draws)};
+      if (h.part !== 'body') E.off = [sx(fOfT(d[h.part].t)) - x, sy(d[h.part].p) - y];   // точка не прыгает под палец, а едет вместе с ним
+      if (st.sel !== d){ st.sel = d; updTools(); } draw(); return;
+    }
+    st.tap = {id: e.pointerId, x, y, d: h ? h.d : null};
+  }
+  try { cv.setPointerCapture(e.pointerId); } catch(_){} pts.set(e.pointerId, e.clientX); if (pts.size === 1) drag = {x:e.clientX, s:st.shift}; if (pts.size === 2){ st.tap = null; const [a, b] = [...pts.values()]; pinch = {d:Math.abs(a - b) || 1, w:st.bw}; drag = null; } });
 cv.addEventListener('pointermove', e => {
   if (st.cur && st.map && (st.cur.down === e.pointerId || (st.cur.down == null && e.pointerType === 'mouse'))){ st.cur.b = ptAt(e); draw(); return; }
+  const E = st.edit;
+  if (E && E.id === e.pointerId){
+    if (!st.map) return; const [x, y] = rel(e), m = st.map;
+    if (!E.moved && Math.hypot(x - E.x, y - E.y) < 3) return;
+    if (!E.moved){ HIST.push(E.was); E.moved = true; }
+    if (E.part === 'body'){ const df = Math.round((x - E.x)/m.bw), dp = -(y - E.y)/m.ch*(m.hi - m.lo);
+      E.d.a = {t: tOfF(E.fa + df), p: E.a.p + dp}; E.d.b = {t: tOfF(E.fb + df), p: E.b.p + dp}; }
+    else E.d[E.part] = ptXY(x + E.off[0], y + E.off[1], E.touch);
+    draw(); return;
+  }
+  if (!pts.size && e.pointerType === 'mouse' && !st.tool && st.map){ const h = hitDraw(...rel(e), false); cv.style.cursor = h ? (h.part === 'body' ? 'move' : 'pointer') : ''; }
+  if (st.tap && st.tap.id === e.pointerId && Math.hypot(rel(e)[0] - st.tap.x, rel(e)[1] - st.tap.y) > 8) st.tap = null;
   if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e.clientX);
   if (pinch && pts.size === 2){ const [a, b] = [...pts.values()]; st.bw = Math.max(2, Math.min(40, pinch.w*(Math.abs(a - b) || 1)/pinch.d)); draw(); }
   else if (drag){ st.panned = true; st.shift = Math.max(-300, Math.min(650, drag.s + (e.clientX - drag.x)/st.bw)); draw(); }
@@ -455,6 +534,8 @@ const up = e => {
     c.b = ptAt(e); if (Math.hypot(e.clientX - c.x, e.clientY - c.y) > 10 || c.wait) finishDraw(); else { c.wait = true; draw(); }   // одно касание — ждём вторую точку
     return;
   }
+  if (st.edit && st.edit.id === e.pointerId){ st.edit = null; draw(); return; }
+  if (st.tap && st.tap.id === e.pointerId){ if (e.type === 'pointerup' && st.sel !== st.tap.d){ st.sel = st.tap.d; updTools(); draw(); } st.tap = null; }   // нажатие: выбрать рисунок или снять выбор
   pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (pts.size === 1){ const [x] = [...pts.values()]; drag = {x, s:st.shift}; } if (!pts.size) drag = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); takeView(); st.bw = Math.max(2, Math.min(40, st.bw*(e.deltaY < 0 ? 1.15 : 1/1.15))); draw(); }, {passive:false});
@@ -466,8 +547,24 @@ $('ema').onclick = () => { st.ema = !st.ema; $('ema').setAttribute('aria-pressed
 for (const x of $('tools').querySelectorAll('[data-tool]')) x.onclick = () => setTool(st.tool === x.dataset.tool ? null : x.dataset.tool);
 $('magnet').setAttribute('aria-pressed', st.magnet);
 $('magnet').onclick = () => { st.magnet = !st.magnet; $('magnet').setAttribute('aria-pressed', st.magnet); try { localStorage.setItem('xauquiz.magnet', st.magnet ? '1' : '0'); } catch(e){} };
-$('undo').onclick = () => { if (st.cur) st.cur = null; else st.draws.pop(); draw(); };
-$('clr').onclick = () => { st.draws = []; st.cur = null; draw(); };
+$('undo').onclick = undo;
+$('del').onclick = delSel;
+$('clr').onclick = () => { if (st.draws.length) snap(); st.draws = []; st.cur = null; st.sel = null; updTools(); draw(); };
+function fillFib(){                                 // панель настроек выбранного Фибоначчи
+  const d = st.sel, box = $('fibLv'); box.textContent = '';
+  for (const [v, c] of FIB){
+    const l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('i');
+    i.type = 'checkbox'; i.checked = d.lv.includes(v); s.className = 'sw'; s.style.background = c;
+    i.onchange = () => { snap(); d.lv = FIB.map(q => q[0]).filter(q => q === v ? i.checked : d.lv.includes(q)); saveFib(d); draw(); };
+    l.append(i, s, String(v)); box.appendChild(l);
+  }
+  $('fibExt').checked = !!d.ext; $('fibRev').checked = !!d.rev;
+}
+function saveFib(d){ st.fib = {lv: d.lv.slice(), ext: !!d.ext, rev: !!d.rev}; try { localStorage.setItem('xauquiz.fib', JSON.stringify(st.fib)); } catch(e){} }
+$('fibExt').onchange = () => { if (st.sel){ snap(); st.sel.ext = $('fibExt').checked; saveFib(st.sel); draw(); } };
+$('fibRev').onchange = () => { if (st.sel){ snap(); st.sel.rev = $('fibRev').checked; saveFib(st.sel); draw(); } };
+$('fset').onclick = () => { $('fibset').hidden = !$('fibset').hidden; updTools(); };
+$('fibClose').onclick = () => { $('fibset').hidden = true; updTools(); };
 $('bUp').onclick = () => answer(1); $('bDn').onclick = () => answer(-1);
 $('skip').onclick = () => { if (st.phase === 'ask') newEp(); };
 $('next').onclick = () => { cancelAnimationFrame(st.anim); newEp(); };
@@ -484,13 +581,16 @@ $('reset').onclick = async () => {
 document.addEventListener('keydown', e => {
   if (!$('sheet').hidden){ if (e.key === 'Escape') $('sheet').hidden = true; return; }
   if (e.key === 'Escape' && (st.tool || st.cur)){ setTool(null); return; }
+  if (e.key === 'Escape' && st.sel){ st.sel = null; updTools(); draw(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && st.sel){ e.preventDefault(); delSel(); return; }
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'я')){ e.preventDefault(); undo(); return; }
   if (st.phase === 'ask' && e.key === 'ArrowUp'){ e.preventDefault(); answer(1); }
   else if (st.phase === 'ask' && e.key === 'ArrowDown'){ e.preventDefault(); answer(-1); }
   else if (st.phase === 'res' && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); $('next').click(); }
 });
 new ResizeObserver(() => draw()).observe(fig);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.quizDebug = {m5: () => M5 && {N: M5.N, t0: M5.T[0], t1: M5.T[M5.N - 1]}, setEp: k => { st.ep = {k, kind:'r', out: outcome(k), t0: Date.now()}; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; $('ask').hidden = false; $('res').hidden = true; draw(); }, draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
+window.quizDebug = {m5: () => M5 && {N: M5.N, t0: M5.T[0], t1: M5.T[M5.N - 1]}, setEp: k => { st.ep = {k, kind:'r', out: outcome(k), t0: Date.now()}; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; $('ask').hidden = false; $('res').hidden = true; draw(); }, draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), sel: () => st.draws.indexOf(st.sel), scr: (t, p) => [sx(fOfT(t)), sy(p)], hist: () => HIST.length, hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
 
 load().then(() => { $('load').remove(); st.bw = defW(); chip(); newEp(); })
       .catch(err => { $('load').textContent = 'Не удалось загрузить свечи: ' + err.message; });
