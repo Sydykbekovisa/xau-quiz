@@ -84,6 +84,11 @@ th{color:var(--mute);font-weight:400}
 .acts{display:flex;gap:10px;margin-top:14px}
 .acts .big{flex:1;font-size:16px;min-height:48px}
 .danger{background:none;border:1px solid #5a2a2a;color:var(--dn)}
+.big.save{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:16px;font-size:17px;min-height:54px;background:var(--gold);color:#1a1503}
+.big.save svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.big.save:disabled{background:#2a2e39;color:var(--mute);cursor:default;transform:none}
+.save-n{margin:8px 0 0;text-align:center;color:var(--mute);font-size:13px;min-height:18px}
+.save-n.ok{color:var(--up)}.save-n.no{color:var(--dn)}
 @media(max-width:420px){.seg button,.chip{padding:8px 8px;font-size:13px}.logo{font-size:14px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -139,6 +144,8 @@ th{color:var(--mute);font-weight:400}
     <div id="stats"></div>
     <p class="note">Монетка угадывает 50%. Чтобы 55% верных ответов нельзя было списать на везение, нужно около 400 ответов. На 50 ответах и 60% бывают случайно.</p>
     <p class="note" id="where"></p>
+    <button class="big save" id="save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.8 12 15.3l4.5-4.5M5 19.5h14"/></svg>Скачать ответы</button>
+    <p class="save-n" id="saveN" role="status"></p>
     <div class="acts"><button class="big next" id="close">Закрыть</button><button class="big danger" id="reset">Сбросить</button></div>
   </div>
 </div>
@@ -461,8 +468,68 @@ function showStats(){
   for (const [nm, arr] of rows){ const q = summary(arr), r = t.insertRow(); for (const v of [nm, String(q.n), pct(q.p), pct(q.up), pct(q.rule)]) r.insertCell().textContent = v; }
   add('p', 'note', '«Всегда ▲» — сколько было бы верных, если на эти же вопросы всегда жать «Вверх» (золото долго росло). «По сетапу» — если отвечать так, как говорит сетап. Обгоняй их, а не 50%.');
   $('where').textContent = 'Ответы хранятся в памяти этого телефона. Если удалить приложение с экрана «Домой», они пропадут.';
-  $('sheet').hidden = false; $('close').focus();
+  saveHint(); $('sheet').hidden = false; $('sheet').firstElementChild.scrollTop = 0; $('close').focus({preventScroll: true});
 }
+
+/* ---------- скачать ответы: настоящий .xlsx без библиотек (zip без сжатия) ---------- */
+let dl = null, inClaude = false;
+const TFN = {5:'5м', 15:'15м', 60:'1ч', 240:'4ч', 1440:'1Д'}, SIDE = v => v === 1 ? '▲ Вверх' : v === -1 ? '▼ Вниз' : '—';
+const CRC = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++){ let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[i] = c; } return t; })();
+function zip(files){
+  const enc = new TextEncoder(), out = [], dir = []; let off = 0, dn = 0;
+  const now = new Date(), tm = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1, dt = (now.getFullYear() - 1980) << 9 | (now.getMonth() + 1) << 5 | now.getDate();
+  const rec = a => { const b = new Uint8Array(a.reduce((n, q) => n + q[0], 0)), v = new DataView(b.buffer); let i = 0; for (const [n, x] of a){ n === 2 ? v.setUint16(i, x, true) : v.setUint32(i, x, true); i += n; } return b; };
+  for (const [name, text] of files){
+    const nm = enc.encode(name), d = enc.encode(text); let c = -1; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); c = (c ^ -1) >>> 0;
+    const core = [[2, 20], [2, 0x800], [2, 0], [2, tm], [2, dt], [4, c], [4, d.length], [4, d.length], [2, nm.length], [2, 0]];
+    const h = rec([[4, 0x04034b50], ...core]); out.push(h, nm, d);
+    const e = rec([[4, 0x02014b50], [2, 20], ...core, [2, 0], [2, 0], [2, 0], [4, 0], [4, off]]); dir.push(e, nm); dn += e.length + nm.length; off += h.length + nm.length + d.length;
+  }
+  return new Blob([...out, ...dir, rec([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, dn], [4, off], [2, 0]])], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+/* ячейка: [значение, стиль]; стили — номера в cellXfs: 0 обычный, 1 шапка, 2 по центру, 3 дата, 4 верно, 5 мимо, 6 серый, 7 процент, 8 заголовок, 9 подпись, 10 слева жирный, 11 подраздел */
+function book(sheets){
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), SS = new Map(), H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', NS = 'http://schemas.openxmlformats.org/', M = 'xmlns="' + NS + 'spreadsheetml/2006/main"';
+  const col = i => String.fromCharCode(65 + i), sid = t => { if (!SS.has(t)) SS.set(t, SS.size); return SS.get(t); };
+  const xml = sheets.map((q, k) => H + '<worksheet ' + M + '><sheetViews><sheetView showGridLines="0"' + (k ? '' : ' tabSelected="1"') + ' workbookViewId="0">' + (q.freeze ? '<pane ySplit="' + q.freeze + '" topLeftCell="A' + (q.freeze + 1) + '" activePane="bottomLeft" state="frozen"/>' : '') + '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18" customHeight="1"/><cols>'
+    + q.w.map((w, i) => '<col min="' + (i+1) + '" max="' + (i+1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>'
+    + q.rows.map((r, y) => '<row r="' + (y+1) + '"' + (q.h && q.h[y] ? ' ht="' + q.h[y] + '" customHeight="1"' : '') + '>' + r.map((c, x) => c == null ? '' : typeof c[0] === 'number' ? '<c r="' + col(x) + (y+1) + '" s="' + c[1] + '"><v>' + c[0] + '</v></c>' : '<c r="' + col(x) + (y+1) + '" s="' + c[1] + '" t="s"><v>' + sid(c[0]) + '</v></c>').join('') + '</row>').join('')
+    + '</sheetData>' + (q.filter ? '<autoFilter ref="' + q.filter + '"/>' : '') + '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (q.land ? 'landscape' : 'portrait') + '" fitToHeight="0"/></worksheet>');
+  const font = (c, sz, b) => '<font>' + (b ? '<b/>' : '') + '<sz val="' + sz + '"/><color rgb="FF' + c + '"/><name val="Arial"/><family val="2"/></font>', fill = c => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + c + '"/><bgColor indexed="64"/></patternFill></fill>';
+  const xf = (n, f, l, b, h) => '<xf numFmtId="' + n + '" fontId="' + f + '" fillId="' + l + '" borderId="' + b + '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="' + h + '" vertical="center"' + (f === 1 ? ' wrapText="1"' : '') + '/></xf>';
+  const styles = H + '<styleSheet ' + M + '><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\\.mm\\.yyyy\\ \\ hh:mm"/></numFmts><fonts count="8">' + font('2A2E39', 11) + font('F0B90B', 11, 1) + font('131722', 18, 1) + font('0B7A6F', 11, 1) + font('C62828', 11, 1) + font('8A8E99', 10) + font('131722', 11, 1) + font('8A8E99', 10, 1) + '</fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + fill('1E222D') + fill('DDF3F0') + fill('FCE4E4') + '</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE3E5EA"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12">'
+    + xf(0,0,0,0,'left') + xf(0,1,2,0,'center') + xf(0,0,0,1,'center') + xf(164,0,0,1,'center') + xf(0,3,3,1,'center') + xf(0,4,4,1,'center') + xf(0,5,0,1,'center') + xf(9,6,0,1,'center') + xf(0,2,0,0,'left') + xf(0,5,0,0,'left') + xf(0,6,0,1,'left') + xf(0,7,0,1,'left') + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const R = NS + 'officeDocument/2006/relationships', P = NS + 'package/2006/', CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', n = sheets.length;
+  return zip([['[Content_Types].xml', H + '<Types xmlns="' + P + 'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="' + CT + 'sheet.main+xml"/>' + sheets.map((q, i) => '<Override PartName="/xl/worksheets/sheet' + (i+1) + '.xml" ContentType="' + CT + 'worksheet+xml"/>').join('') + '<Override PartName="/xl/styles.xml" ContentType="' + CT + 'styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="' + CT + 'sharedStrings+xml"/></Types>'],
+    ['_rels/.rels', H + '<Relationships xmlns="' + P + 'relationships"><Relationship Id="rId1" Type="' + R + '/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', H + '<workbook ' + M + ' xmlns:r="' + R + '"><bookViews><workbookView activeTab="0"/></bookViews><sheets>' + sheets.map((q, i) => '<sheet name="' + q.name + '" sheetId="' + (i+1) + '" r:id="rId' + (i+1) + '"/>').join('') + '</sheets>' + (sheets.some(q => q.filter) ? '<definedNames>' + sheets.map((q, i) => q.filter ? '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + q.name + '\'!' + q.filter.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2') + '</definedName>' : '').join('') + '</definedNames>' : '') + '</workbook>'],
+    ['xl/_rels/workbook.xml.rels', H + '<Relationships xmlns="' + P + 'relationships">' + sheets.map((q, i) => '<Relationship Id="rId' + (i+1) + '" Type="' + R + '/worksheet" Target="worksheets/sheet' + (i+1) + '.xml"/>').join('') + '<Relationship Id="rId' + (n+1) + '" Type="' + R + '/styles" Target="styles.xml"/><Relationship Id="rId' + (n+2) + '" Type="' + R + '/sharedStrings" Target="sharedStrings.xml"/></Relationships>'],
+    ['xl/styles.xml', styles], ['xl/sharedStrings.xml', H + '<sst ' + M + ' uniqueCount="' + SS.size + '">' + [...SS.keys()].map(t => '<si><t xml:space="preserve">' + esc(t) + '</t></si>').join('') + '</sst>'],
+    ...xml.map((x, i) => ['xl/worksheets/sheet' + (i+1) + '.xml', x])]);
+}
+function report(log){
+  const now = new Date(), day = p2(now.getDate()) + '.' + p2(now.getMonth() + 1) + '.' + now.getFullYear(), hd = a => a.map(t => [t, 1]), pc = v => isNaN(v) ? ['—', 6] : [Math.round(v*1e4)/1e4, 7], all = summary(log), nil = log.length - all.n;
+  const line = (nm, a) => { const q = summary(a); return [[nm, 10], [q.n, 2], [q.ok, 2], pc(q.p), pc(q.up), pc(q.rule)]; }, sec = t => [[t, 11], ...Array(5).fill(['', 11])];
+  const A = [[['Квиз «Куда пойдёт золото»', 8]], [['Скачано ' + day + ' · ответов: ' + log.length + (nil ? ' · не засчитано: ' + nil : ''), 9]], [], hd(['', 'Ответов', 'Верных', 'Твой %', 'Всегда вверх', 'По сетапу']),
+    line('Все ответы', log), line('Последние 50', log.slice(-50)), sec('Режим'), line('Случайные', log.filter(x => x[1] === 'r')), line('Сетапы', log.filter(x => x[1] === 's')),
+    sec('Сетап'), ...['A', 'C', 'E'].map(q => line('Сетап ' + q, log.filter(x => x[5] === q))), sec('Твой ответ'), line('▲ Вверх', log.filter(x => x[2] === 1)), line('▼ Вниз', log.filter(x => x[2] === -1)),
+    sec('Таймфрейм'), ...Object.keys(TFN).map(q => line(TFN[q], log.filter(x => x[6] === +q))), [], [['Случайно угадывается 50%. На 50 ответах везение даёт до ±14%, на 400 — до ±5%.', 9]], [['«Всегда вверх» и «По сетапу» — сколько было бы верных на тех же вопросах.', 9]]];
+  const B = [hd(['№', 'Момент на графике (Бишкек)', 'Режим', 'Сетап', 'Твой ответ', 'Куда пошла цена', 'Итог', 'Сетап говорил', 'Таймфрейм', 'Думал, сек']),
+    ...log.map((x, i) => [[i + 1, 6], [Math.round(((x[0] + 360)/1440 + 25569)*1e10)/1e10, 3], [x[1] === 's' ? 'Сетап' : 'Случайный', 2], [x[5] || '—', 2], [SIDE(x[2]), 2], [SIDE(x[3]), 2], x[3] === 0 ? ['Не засчитано', 6] : x[2] === x[3] ? ['Верно', 4] : ['Мимо', 5], [SIDE(x[4]), 2], [TFN[x[6]] || String(x[6]), 2], [x[7], 2]])];
+  return book([{name:'Итоги', w:[24, 12, 12, 12, 15, 13], h:{0:30, 3:26}, rows:A}, {name:'Ответы', w:[7, 24, 13, 9, 13, 18, 15, 16, 13, 12], h:{0:34}, freeze:1, filter:'A1:J' + (log.length + 1), land:true, rows:B}]);
+}
+function saveMsg(t, c){ const m = $('saveN'); m.textContent = t; m.className = 'save-n' + (c ? ' ' + c : ''); }
+async function saveAnswers(){
+  if (!st.log.length) return; const d = new Date(), name = 'Квиз XAUUSD ' + d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + '.xlsx';
+  try {
+    const blob = report(st.log);
+    if (inClaude){ if (!dl) throw new Error('нет доступа к сохранению'); await dl.save({filename: name, data: blob}); saveMsg('Готово: файл передан на сохранение', 'ok'); return; }
+    const f = new File([blob], name, {type: blob.type});
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({files: [f]})){ await navigator.share({files: [f]}); saveMsg('Готово', 'ok'); return; }       // айфон: окно «Поделиться» → «Сохранить в Файлы»
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); saveMsg('Готово: файл в загрузках', 'ok');
+  } catch(e){ if (e && (e.name === 'AbortError' || e.code === 'declined')) saveMsg('Сохранение отменено'); else saveMsg('Не удалось сохранить. Попробуй ещё раз.', 'no'); }
+}
+const saveHint = () => { $('save').disabled = !st.log.length; saveMsg(st.log.length ? 'Таблица Excel: итоги и каждый ответ' : 'Здесь появится файл, когда ответишь на вопросы'); };
 
 /* ---------- хранение ---------- */
 const LS = 'xauquiz.v1'; let db = null, uid = null, busy = false, dirty = false;
@@ -583,7 +650,7 @@ $('fibClose').onclick = () => { $('fibset').hidden = true; updTools(); };
 $('bUp').onclick = () => answer(1); $('bDn').onclick = () => answer(-1);
 $('skip').onclick = () => { if (st.phase === 'ask') newEp(); };
 $('next').onclick = () => { cancelAnimationFrame(st.anim); newEp(); };
-$('statBtn').onclick = showStats; $('close').onclick = () => { $('sheet').hidden = true; };
+$('statBtn').onclick = showStats; $('save').onclick = saveAnswers; $('close').onclick = () => { $('sheet').hidden = true; };
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').hidden = true; };
 let armed = 0;
 $('reset').onclick = async () => {
@@ -606,7 +673,7 @@ document.addEventListener('keydown', e => {
 });
 new ResizeObserver(() => draw()).observe(fig);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.quizDebug = {m5: () => M5 && {N: M5.N, t0: M5.T[0], t1: M5.T[M5.N - 1]}, setEp: k => { st.ep = {k, kind:'r', out: outcome(k), t0: Date.now()}; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; $('ask').hidden = false; $('res').hidden = true; draw(); }, draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), sel: () => st.draws.indexOf(st.sel), scr: (t, p) => [sx(fOfT(t)), sy(p)], hist: () => HIST.length, hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
+window.quizDebug = {report: l => report(l || st.log), setLog: l => { st.log = l; chip(); }, m5: () => M5 && {N: M5.N, t0: M5.T[0], t1: M5.T[M5.N - 1]}, setEp: k => { st.ep = {k, kind:'r', out: outcome(k), t0: Date.now()}; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; $('ask').hidden = false; $('res').hidden = true; draw(); }, draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), sel: () => st.draws.indexOf(st.sel), scr: (t, p) => [sx(fOfT(t)), sy(p)], hist: () => HIST.length, hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
 
 load().then(() => { $('load').remove(); st.bw = defW(); chip(); newEp(); })
       .catch(err => { $('load').textContent = 'Не удалось загрузить свечи: ' + err.message; });
