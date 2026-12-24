@@ -55,6 +55,21 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 #load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);padding:20px;text-align:center}
 .panel{border-top:1px solid var(--line);padding:10px 12px 12px}
 .q{margin:0 0 10px;font-size:16px}
+.qrow{display:flex;align-items:flex-start;gap:10px;margin:0 0 10px}
+.qrow .q{flex:1;margin:0;align-self:center}
+#rng{flex:none;font-weight:600;color:var(--gold)}
+.card h3{margin:16px 0 6px;font-size:15px}
+.opts{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.opts button{font:inherit;font-weight:600;min-height:48px;padding:0 4px;color:var(--ink);background:#2a2e39;border:1px solid transparent;border-radius:10px;cursor:pointer;white-space:nowrap}
+.opts button[aria-pressed=true]{color:var(--gold);border-color:var(--gold)}
+.own{display:flex;gap:8px;align-items:stretch}
+.own input{flex:1;width:60px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid #363a45;border-radius:10px;padding:0 12px;min-height:48px}
+.own input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.own .seg{background:#2a2e39;align-items:center}
+.own .seg button[aria-pressed=true]{background:#434857}
+.own .seg{flex:none}
+.own .big.next{flex:none;font-size:15px;min-height:48px;width:auto;padding:0 16px}
+.err{color:var(--dn);font-size:13px;margin:8px 0 0;min-height:18px}
 .q b.g{color:var(--up)}.q b.r{color:var(--dn)}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .big{font:inherit;font-size:18px;font-weight:700;border:0;border-radius:10px;min-height:56px;cursor:pointer;color:#fff}
@@ -128,7 +143,7 @@ th{color:var(--mute);font-weight:400}
     </div>
     <div id="load">Загрузка свечей золота с 2019 года…</div></div>
   <div class="panel" id="ask">
-    <p class="q" id="q">Подожди секунду…</p>
+    <div class="qrow"><p class="q" id="q">Подожди секунду…</p><button class="chip" id="rng" aria-haspopup="dialog" aria-label="Диапазон">±1 ATR ▾</button></div>
     <div class="btns"><button class="big up" id="bUp">▲ Вверх</button><button class="big dn" id="bDn">▼ Вниз</button></div>
     <div class="sub"><span id="hint">Двигай график пальцем, щипок — масштаб</span><button class="link" id="skip">Пропустить</button></div>
   </div>
@@ -149,15 +164,39 @@ th{color:var(--mute);font-weight:400}
     <div class="acts"><button class="big next" id="close">Закрыть</button><button class="big danger" id="reset">Сбросить</button></div>
   </div>
 </div>
+<div class="sheet" id="rgSheet" hidden>
+  <div class="card" role="dialog" aria-label="Диапазон">
+    <h2>Диапазон</h2>
+    <p class="note">На таком расстоянии от цены стоят линии вверх и вниз.</p>
+    <h3>В ATR</h3>
+    <div class="opts" id="rgA"></div>
+    <p class="note" id="rgNow"></p>
+    <h3>В долларах (пунктах)</h3>
+    <div class="opts" id="rgD"></div>
+    <p class="note">10 пунктов = $10, например 3600 → 3610. Золото раньше ходило слабее, поэтому моменты берутся там, где такой ход реален.</p>
+    <h3>Своё значение</h3>
+    <div class="own"><input type="text" id="rgV" inputmode="decimal" autocomplete="off" aria-label="Своё значение диапазона"><div class="seg" id="rgU" role="group" aria-label="Единица"><button data-u="a" aria-pressed="false">ATR</button><button data-u="d" aria-pressed="true">$</button></div><button class="big next" id="rgOk">Поставить</button></div>
+    <p class="err" id="rgErr" role="alert"></p>
+    <button class="big next" id="rgClose">Закрыть</button>
+  </div>
+</div>
 <script>
 {
 const $ = id => document.getElementById(id);
 const fig = $('fig'), cv = $('cv'), cx = cv.getContext('2d');
 const COL = {bg:'#131722', grid:'#1f2330', axis:'#8a8e99', up:'#26a69a', dn:'#ef5350', gold:'#f0b90b', e50:'#ff9800', e200:'#2962ff'};
 const WD = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
-const HOR = 96;                                   // сутки M15 на исход
+const HOR = 96;                                   // первые сутки M15 после вопроса — без выходных
+const MAXH = 460;                                 // на исход даём до 5 торговых дней (92 свечи M15 в дне)
+/* диапазон: 'a2' = ±2 ATR(14, H1), 'd10' = ±$10. В долларах берём только моменты, где это от 0.25 до 4 ATR: иначе либо шум одной свечи, либо недели ожидания */
+const RG = {a: {list: [0.5, 1, 1.5, 2, 3], min: 0.25, max: 4}, d: {list: [5, 10, 15, 20, 30], min: 2, max: 100}}, RLO = 0.25, RHI = 4;
+const rgOk = c => { const u = String(c)[0], v = +String(c).slice(1); return !!RG[u] && v >= RG[u].min && v <= RG[u].max; };
+const rgName = c => c[0] === 'd' ? '±$' + c.slice(1) : '±' + c.slice(1) + ' ATR';
+const rgOf = x => x[8] || 'a1';                   // у старых ответов диапазона в записи нет: тогда был только ±1 ATR
+const rgUsed = log => [...new Set(log.map(rgOf))].sort((p, q) => p[0] === q[0] ? p.slice(1) - q.slice(1) : p < q ? -1 : 1);
 let T, O, H, L, C, N, HK, HA, SET = [];
 const st = {mode:'r', tf:15, ema:false, ep:null, phase:'load', bw:8, shift:0, rev:0, log:[], anim:0, draws:[], cur:null, tool:null, magnet:false, map:null};
+st.rg = 'a1'; try { const v = localStorage.getItem('xauquiz.rg'); if (v && rgOk(v)) st.rg = v; } catch(e){}
 try { st.magnet = localStorage.getItem('xauquiz.magnet') === '1'; } catch(e){}
 /* ---------- рисунки: точки хранятся как время (минуты UTC) и цена, поэтому не сдвигаются при прокрутке, масштабе и смене таймфрейма ---------- */
 const FIB = [[-0.618, '#e91e63'], [-0.272, '#9c27b0'], [0, '#787b86'], [0.236, '#f23645'], [0.382, '#ff9800'], [0.5, '#4caf50'], [0.618, '#089981'], [0.705, '#26c6da'], [0.786, '#00bcd4'], [1, '#787b86'], [1.272, '#81c784'], [1.618, '#2962ff'], [2.618, '#f23645']];
@@ -246,34 +285,67 @@ async function load(){
 }
 const lb = (arr, v) => { let lo = 0, hi = arr.length; while (lo < hi){ const m = (lo+hi) >> 1; if (arr[m] < v) lo = m+1; else hi = m; } return lo; };
 function atrAt(k){ const j = lb(HK, Math.floor(T[k]/60)) - 1; return j >= 0 ? HA[j] : NaN; }
-function outcome(k){
-  const ref = C[k-1], a = atrAt(k), up = ref + a, dn = ref - a, end = Math.min(k + HOR, N);
+const rgA = (k, c) => c[0] === 'd' ? c.slice(1)*1000 : c.slice(1)*atrAt(k);              // расстояние до линии в тысячных доллара
+const fits = (k, c) => { const q = rgA(k, c)/atrAt(k); return q >= RLO - 1e-9 && q <= RHI + 1e-9; };
+function outcome(k, c = st.rg){
+  const ref = C[k-1], a = rgA(k, c), up = ref + a, dn = ref - a, end = Math.min(k + MAXH, N);
   for (let j = k; j < end; j++){ const u = H[j] >= up, w = L[j] <= dn; if (u && w) return {o:0, j, ref, a, tie:true}; if (u) return {o:1, j, ref, a}; if (w) return {o:-1, j, ref, a}; }
   const j = end - 1; return {o: C[j] > ref ? 1 : C[j] < ref ? -1 : 0, j, ref, a, close:true};
 }
 
 /* ---------- вопросы ---------- */
 function pickRandom(){
-  for (let n = 0; n < 500; n++){
-    const k = 3000 + Math.floor(Math.random()*(N - 3200));
-    if (T[k] - T[k-1] !== 15 || T[k+HOR-1] - T[k] > 1800 || !(atrAt(k) > 0)) continue;
-    return {k, kind:'r'};
+  for (let n = 0; n < 6000; n++){
+    const k = 3000 + Math.floor(Math.random()*(N - 3010 - MAXH));
+    if (T[k] - T[k-1] !== 15 || T[k+HOR-1] - T[k] > 1800 || !(atrAt(k) > 0) || !fits(k, st.rg)) continue;
+    const out = outcome(k); if (out.tie || out.close) continue;                          // обе линии в одной свече или ни одной за 5 дней — такой вопрос не задаём
+    return {k, kind:'r', out};
   }
 }
 function pickSetup(){
   const used = new Set(st.log.filter(x => x[1] === 's').map(x => x[0]));   // ключ — время входа сделки
-  const free = SET.filter(s => !used.has(s[0])); const pool = free.length ? free : SET; if (!pool.length) return pickRandom();
-  for (let n = 0; n < 50; n++){ const s = pool[Math.floor(Math.random()*pool.length)]; const k0 = lb(T, s[0]), k = k0 + (s[1] === 'E' ? 1 : 0);   // E входит внутри свечи k0: вопрос задаётся после неё
-    if (k0 > 1000 && k < N - HOR - 8 && T[k0] === s[0] && atrAt(k) > 0) return {k, kind:'s', s}; }
+  const fit = [];
+  for (const s of SET){ const k0 = lb(T, s[0]), k = k0 + (s[1] === 'E' ? 1 : 0);          // E входит внутри свечи k0: вопрос задаётся после неё
+    if (k0 > 1000 && k < N - HOR - 8 && T[k0] === s[0] && atrAt(k) > 0 && fits(k, st.rg)) fit.push({k, kind:'s', s}); }
+  const free = fit.filter(q => !used.has(q.s[0])), pool = free.length ? free : fit;
+  for (let n = 0; n < 50 && pool.length; n++){ const q = pool[Math.floor(Math.random()*pool.length)], out = outcome(q.k); if (out.close && q.k + MAXH > N) continue; q.out = out; return q; }
   return pickRandom();
 }
 function newEp(){
   const m = st.mode === 'x' ? (Math.random() < .5 ? 'r' : 's') : st.mode;
-  const e = m === 's' ? pickSetup() : pickRandom(); e.out = outcome(e.k); e.t0 = Date.now();
+  const e = m === 's' ? pickSetup() : pickRandom();
+  if (!e){ st.rg = 'a1'; rgChip(); return newEp(); }                                       // под такой диапазон моментов не нашлось
+  e.t0 = Date.now(); if (st.bw < 2) st.bw = defW();
   st.ep = e; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; st.draws = []; st.cur = null; st.sel = null; st.edit = null; HIST.length = 0; updTools();
-  const usd = (e.out.a/1000).toFixed(2);
+  askText(); $('ask').hidden = false; $('res').hidden = true; draw();
+}
+function askText(){
+  const e = st.ep, usd = (e.out.a/1000).toFixed(2);
   $('q').innerHTML = (e.kind === 's' ? (e.s[1] === 'E' ? 'Последняя свеча пробила многодневный уровень, стоп-ордер сработал. ' : 'Здесь сработал один из твоих сетапов. ') : '') + 'Что цена заденет раньше: <b class="g">+' + usd + '</b> или <b class="r">−' + usd + '</b>?';
-  $('ask').hidden = false; $('res').hidden = true; draw();
+}
+/* смена диапазона: вопрос остаётся про тот же момент, если он подходит под новый диапазон, иначе берём новый */
+function rgChip(){ $('rng').textContent = rgName(st.rg) + ' ▾'; $('rng').setAttribute('aria-label', 'Диапазон: ' + rgName(st.rg) + '. Изменить'); }
+function setRange(c){
+  st.rg = c; try { localStorage.setItem('xauquiz.rg', c); } catch(e){} rgChip(); $('rgSheet').hidden = true; $('rng').focus({preventScroll: true});
+  const e = st.ep; if (st.phase !== 'ask' || !e) return;
+  const out = fits(e.k, c) ? outcome(e.k) : null;
+  if (!out || (e.kind === 'r' && (out.tie || out.close)) || (out.close && e.k + MAXH > N)) return newEp();
+  e.out = out; askText(); draw();
+}
+let rgUnit = 'd';
+function rgUnitSet(u){ rgUnit = u; for (const b of $('rgU').children) b.setAttribute('aria-pressed', b.dataset.u === u); $('rgV').placeholder = u === 'd' ? 'например 12' : 'например 2.5'; $('rgErr').textContent = ''; }
+function openRange(){
+  if (!st.ep) return;
+  for (const [id, u] of [['rgA', 'a'], ['rgD', 'd']]){ const box = $(id); box.textContent = '';
+    for (const v of RG[u].list){ const b = document.createElement('button'), c = u + v; b.textContent = u === 'd' ? '$' + v : String(v); b.setAttribute('aria-label', rgName(c)); b.setAttribute('aria-pressed', c === st.rg); b.onclick = () => setRange(c); box.appendChild(b); } }
+  $('rgNow').textContent = '1 ATR — обычный ход цены за час. В этом моменте это $' + (atrAt(st.ep.k)/1000).toFixed(2) + '.';
+  const own = !RG[st.rg[0]].list.includes(+st.rg.slice(1)); $('rgV').value = own ? st.rg.slice(1) : ''; rgUnitSet(own ? st.rg[0] : rgUnit);
+  $('rgSheet').hidden = false; $('rgSheet').firstElementChild.scrollTop = 0; $('rgClose').focus({preventScroll: true});
+}
+function ownRange(){
+  const t = $('rgV').value.trim().replace(',', '.').replace(/^[±$+]+/, ''), v = Math.round(+t*100)/100, L = RG[rgUnit];
+  if (!t || !(v >= L.min && v <= L.max)){ $('rgErr').textContent = rgUnit === 'd' ? 'Введи число от ' + L.min + ' до ' + L.max + ' долларов.' : 'Введи число от ' + L.min + ' до ' + L.max + ' ATR.'; $('rgV').focus(); return; }
+  setRange(rgUnit + v);
 }
 
 /* ---------- свечи нужного таймфрейма ---------- */
@@ -317,7 +389,7 @@ function draw(){
   }
   const {b, nh} = bars(), e = st.ep, o = e.out, PR = 62, PB = 22, cw = W - PR, ch = Hh - PB, auto = st.phase === 'res' && !st.panned;
   const fut = auto ? Math.floor(T[Math.min(e.k + e.goal - 1, N - 1)]/st.tf) - Math.floor(T[e.k - 1]/st.tf) : 0;   // сколько свечей займёт весь исход
-  const bw = auto ? Math.max(2, Math.min(st.bw, cw/(fut + 3 + 25))) : st.bw;                                     // и ещё ~25 свечей истории слева
+  const bw = auto ? Math.max(.6, Math.min(st.bw, cw/(fut + 3 + 25))) : st.bw;                                     // и ещё ~25 свечей истории слева
   const margin = Math.max(6, Math.floor(cw*0.24/bw));
   if (!auto){ const minSh = nh - 1 + margin - (b.length - 1) - Math.floor(cw*0.5/bw); if (st.shift < minSh) st.shift = minSh; }   // пустое место справа — не больше половины экрана, как в MT5
   const sh = auto ? margin - fut - 3 : st.shift, anchor = nh - 1 + margin - sh;
@@ -422,11 +494,11 @@ function countAfter(j){ const e = st.ep, last = e.k + st.rev - 1, tf = st.tf; le
 function answer(a){
   if (st.phase !== 'ask') return;
   const e = st.ep, o = e.out; st.phase = 'res';
-  st.log.push([e.s ? e.s[0] : T[e.k], e.kind, a, o.o, e.s ? e.s[2] : 0, e.s ? e.s[1] : '', st.tf, Math.round((Date.now() - e.t0)/1000)]);
+  st.log.push([e.s ? e.s[0] : T[e.k], e.kind, a, o.o, e.s ? e.s[2] : 0, e.s ? e.s[1] : '', st.tf, Math.round((Date.now() - e.t0)/1000), st.rg]);
   save(); chip();
   const v = $('verdict'); v.className = 'verdict ' + (o.o === 0 ? 'nil' : o.o === a ? 'ok' : 'no'); v.textContent = o.o === 0 ? 'Не засчитано' : o.o === a ? 'Верно' : 'Мимо';
-  const usd = (o.a/1000).toFixed(2), mins = (T[o.j] - T[e.k] + 15), dur = mins < 60 ? mins + ' мин' : Math.floor(mins/60) + ' ч' + (mins % 60 ? ' ' + mins % 60 + ' мин' : '');
-  const L1 = o.tie ? 'Обе линии задеты в одной 15-минутной свече.' : o.close ? 'За сутки цена не дошла ни до одной линии; засчитано по закрытию (' + ((C[o.j] - o.ref)/1000 >= 0 ? '+' : '') + ((C[o.j] - o.ref)/1000).toFixed(2) + ').' : 'Цена дошла до ' + (o.o === 1 ? '+' : '−') + usd + ' за ' + dur + '.';
+  const usd = (o.a/1000).toFixed(2), mins = (T[o.j] - T[e.k] + 15), dur = mins < 60 ? mins + ' мин' : mins >= 2880 ? Math.floor(mins/1440) + ' дн' + (Math.floor(mins % 1440/60) ? ' ' + Math.floor(mins % 1440/60) + ' ч' : '') : Math.floor(mins/60) + ' ч' + (mins % 60 ? ' ' + mins % 60 + ' мин' : '');
+  const L1 = o.tie ? 'Обе линии задеты в одной 15-минутной свече.' : o.close ? 'За 5 торговых дней цена не дошла ни до одной линии; засчитано по закрытию (' + ((C[o.j] - o.ref)/1000 >= 0 ? '+' : '') + ((C[o.j] - o.ref)/1000).toFixed(2) + ').' : 'Цена дошла до ' + (o.o === 1 ? '+' : '−') + usd + ' за ' + dur + '.';
   const d = bk(T[e.k-1] + 15), L2 = 'Момент: ' + WD[d.getUTCDay()] + ' ' + p2(d.getUTCDate()) + '.' + p2(d.getUTCMonth()+1) + '.' + d.getUTCFullYear() + ', ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()) + ' по Бишкеку, цена ' + (o.ref/1000).toFixed(2) + '.';
   let L3 = 'Случайный момент.';
   if (e.s){ const [, s, sd, R, n] = e.s, nm = {A:'A — утренний пробой NY', C:'C — пробой двойной вершины', E:'E — пробой ' + n + '-дневного ' + (sd === 1 ? 'максимума' : 'минимума')}[s] || s;
@@ -439,8 +511,8 @@ function answer(a){
     else if ((o.o === sd && R < 0) || (o.o === -sd && R > 0)) L3 += other; }
   const det = $('detail'); det.textContent = ''; for (const t of [L1, L2, L3]){ const s = document.createElement('span'); s.textContent = t; det.appendChild(s); }
   $('ask').hidden = true; $('res').hidden = false;
-  let goal = Math.min(HOR, o.j - e.k + 1 + Math.max(8, Math.round((o.j - e.k + 1)*0.3)));
-  if (e.s) goal = Math.min(HOR + 8, Math.max(goal, lb(T, e.s[8]) - e.k + 4));          // показать и выход сделки сетапа
+  let goal = Math.min(MAXH, o.j - e.k + 1 + Math.max(8, Math.round((o.j - e.k + 1)*0.3)));
+  if (e.s) goal = Math.min(MAXH + 8, Math.max(goal, lb(T, e.s[8]) - e.k + 4));          // показать и выход сделки сетапа
   goal = Math.min(goal, N - e.k); e.goal = goal; st.shift = 0; st.panned = false;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = performance.now(), dur2 = 900;
   cancelAnimationFrame(st.anim);
@@ -464,7 +536,8 @@ function showStats(){
     const sc = add('div', 'scale'); for (const t of ['30%', 'монетка 50%', '70%']){ const q = document.createElement('span'); q.textContent = t; sc.appendChild(q); }
     add('p', 'note', 'Полоса — где оказывается монетка в 95% случаев при таком числе ответов. Ты — жёлтая черта.'); }
   const t = add('table'), hd = t.insertRow(); for (const h of ['', 'Ответов', 'Ты', 'Всегда ▲', 'По сетапу']){ const c = document.createElement('th'); c.textContent = h; hd.appendChild(c); }
-  const rows = [['Все', st.log], ['Случайные', st.log.filter(x => x[1] === 'r')], ['Сетапы', st.log.filter(x => x[1] === 's')], ['Посл. 50', st.log.slice(-50)]];
+  const rows = [['Все', st.log], ['Случайные', st.log.filter(x => x[1] === 'r')], ['Сетапы', st.log.filter(x => x[1] === 's')], ['Посл. 50', st.log.slice(-50)]], us = rgUsed(st.log);
+  if (us.length > 1) for (const c of us) rows.push([rgName(c), st.log.filter(x => rgOf(x) === c)]);
   for (const [nm, arr] of rows){ const q = summary(arr), r = t.insertRow(); for (const v of [nm, String(q.n), pct(q.p), pct(q.up), pct(q.rule)]) r.insertCell().textContent = v; }
   add('p', 'note', '«Всегда ▲» — сколько было бы верных, если на эти же вопросы всегда жать «Вверх» (золото долго росло). «По сетапу» — если отвечать так, как говорит сетап. Обгоняй их, а не 50%.');
   $('where').textContent = 'Ответы хранятся в памяти этого телефона. Если удалить приложение с экрана «Домой», они пропадут.';
@@ -513,10 +586,10 @@ function report(log){
   const A = [[['Квиз «Куда пойдёт золото»', 8]], [['Скачано ' + day + ' · ответов: ' + log.length + (nil ? ' · не засчитано: ' + nil : ''), 9]], [], hd(['', 'Ответов', 'Верных', 'Твой %', 'Всегда вверх', 'По сетапу']),
     line('Все ответы', log), line('Последние 50', log.slice(-50)), sec('Режим'), line('Случайные', log.filter(x => x[1] === 'r')), line('Сетапы', log.filter(x => x[1] === 's')),
     sec('Сетап'), ...['A', 'C', 'E'].map(q => line('Сетап ' + q, log.filter(x => x[5] === q))), sec('Твой ответ'), line('▲ Вверх', log.filter(x => x[2] === 1)), line('▼ Вниз', log.filter(x => x[2] === -1)),
-    sec('Таймфрейм'), ...Object.keys(TFN).map(q => line(TFN[q], log.filter(x => x[6] === +q))), [], [['Случайно угадывается 50%. На 50 ответах везение даёт до ±14%, на 400 — до ±5%.', 9]], [['«Всегда вверх» и «По сетапу» — сколько было бы верных на тех же вопросах.', 9]]];
-  const B = [hd(['№', 'Момент на графике (Бишкек)', 'Режим', 'Сетап', 'Твой ответ', 'Куда пошла цена', 'Итог', 'Сетап говорил', 'Таймфрейм', 'Думал, сек']),
-    ...log.map((x, i) => [[i + 1, 6], [Math.round(((x[0] + 360)/1440 + 25569)*1e10)/1e10, 3], [x[1] === 's' ? 'Сетап' : 'Случайный', 2], [x[5] || '—', 2], [SIDE(x[2]), 2], [SIDE(x[3]), 2], x[3] === 0 ? ['Не засчитано', 6] : x[2] === x[3] ? ['Верно', 4] : ['Мимо', 5], [SIDE(x[4]), 2], [TFN[x[6]] || String(x[6]), 2], [x[7], 2]])];
-  return book([{name:'Итоги', w:[24, 12, 12, 12, 15, 13], h:{0:30, 3:26}, rows:A}, {name:'Ответы', w:[7, 24, 13, 9, 13, 18, 15, 16, 13, 12], h:{0:34}, freeze:1, filter:'A1:J' + (log.length + 1), land:true, rows:B}]);
+    sec('Таймфрейм'), ...Object.keys(TFN).map(q => line(TFN[q], log.filter(x => x[6] === +q))), sec('Диапазон'), ...rgUsed(log).map(c => line(rgName(c), log.filter(x => rgOf(x) === c))), [], [['Случайно угадывается 50%. На 50 ответах везение даёт до ±14%, на 400 — до ±5%.', 9]], [['«Всегда вверх» и «По сетапу» — сколько было бы верных на тех же вопросах.', 9]]];
+  const B = [hd(['№', 'Момент на графике (Бишкек)', 'Режим', 'Сетап', 'Твой ответ', 'Куда пошла цена', 'Итог', 'Сетап говорил', 'Таймфрейм', 'Думал, сек', 'Диапазон']),
+    ...log.map((x, i) => [[i + 1, 6], [Math.round(((x[0] + 360)/1440 + 25569)*1e10)/1e10, 3], [x[1] === 's' ? 'Сетап' : 'Случайный', 2], [x[5] || '—', 2], [SIDE(x[2]), 2], [SIDE(x[3]), 2], x[3] === 0 ? ['Не засчитано', 6] : x[2] === x[3] ? ['Верно', 4] : ['Мимо', 5], [SIDE(x[4]), 2], [TFN[x[6]] || String(x[6]), 2], [x[7], 2], [rgName(rgOf(x)), 2]])];
+  return book([{name:'Итоги', w:[24, 12, 12, 12, 15, 13], h:{0:30, 3:26}, rows:A}, {name:'Ответы', w:[7, 24, 13, 9, 13, 18, 15, 16, 13, 12, 13], h:{0:34}, freeze:1, filter:'A1:K' + (log.length + 1), land:true, rows:B}]);
 }
 function saveMsg(t, c){ const m = $('saveN'); m.textContent = t; m.className = 'save-n' + (c ? ' ' + c : ''); }
 async function saveAnswers(){
@@ -652,6 +725,10 @@ $('skip').onclick = () => { if (st.phase === 'ask') newEp(); };
 $('next').onclick = () => { cancelAnimationFrame(st.anim); newEp(); };
 $('statBtn').onclick = showStats; $('save').onclick = saveAnswers; $('close').onclick = () => { $('sheet').hidden = true; };
 $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').hidden = true; };
+$('rng').onclick = openRange; $('rgClose').onclick = () => { $('rgSheet').hidden = true; $('rng').focus({preventScroll: true}); };
+$('rgSheet').onclick = e => { if (e.target === $('rgSheet')) $('rgSheet').hidden = true; };
+for (const b of $('rgU').children) b.onclick = () => rgUnitSet(b.dataset.u);
+$('rgOk').onclick = ownRange; $('rgV').onkeydown = e => { if (e.key === 'Enter'){ e.preventDefault(); ownRange(); } };
 let armed = 0;
 $('reset').onclick = async () => {
   if (Date.now() - armed > 4000){ armed = Date.now(); $('reset').textContent = 'Точно сбросить?'; return; }
@@ -662,6 +739,7 @@ $('reset').onclick = async () => {
 };
 document.addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('#fibset input[type=text]')){ if (e.key === 'Escape') e.target.blur(); return; }
+  if (!$('rgSheet').hidden){ if (e.key === 'Escape') $('rgClose').click(); return; }
   if (!$('sheet').hidden){ if (e.key === 'Escape') $('sheet').hidden = true; return; }
   if (e.key === 'Escape' && (st.tool || st.cur)){ setTool(null); return; }
   if (e.key === 'Escape' && st.sel){ st.sel = null; updTools(); draw(); return; }
@@ -673,9 +751,9 @@ document.addEventListener('keydown', e => {
 });
 new ResizeObserver(() => draw()).observe(fig);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.quizDebug = {report: l => report(l || st.log), setLog: l => { st.log = l; chip(); }, m5: () => M5 && {N: M5.N, t0: M5.T[0], t1: M5.T[M5.N - 1]}, setEp: k => { st.ep = {k, kind:'r', out: outcome(k), t0: Date.now()}; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; $('ask').hidden = false; $('res').hidden = true; draw(); }, draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), sel: () => st.draws.indexOf(st.sel), scr: (t, p) => [sx(fOfT(t)), sy(p)], hist: () => HIST.length, hit: () => st.hitXY, ep: () => st.ep, outcome: k => outcome(k), idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
+window.quizDebug = {report: l => report(l || st.log), setLog: l => { st.log = l; chip(); }, m5: () => M5 && {N: M5.N, t0: M5.T[0], t1: M5.T[M5.N - 1]}, setEp: k => { st.ep = {k, kind:'r', out: outcome(k), t0: Date.now()}; st.phase = 'ask'; st.rev = 0; st.shift = 0; st.panned = false; $('ask').hidden = false; $('res').hidden = true; draw(); }, draws: () => st.draws, map: () => st.map && {anchor: st.map.anchor, bw: st.map.bw, cw: st.map.cw, ch: st.map.ch, lo: st.map.lo, hi: st.map.hi, n: st.map.b.length}, bar: i => st.map.b[i], fOfT: t => fOfT(t), sel: () => st.draws.indexOf(st.sel), scr: (t, p) => [sx(fOfT(t)), sy(p)], hist: () => HIST.length, hit: () => st.hitXY, ep: () => st.ep, outcome: (k, c) => outcome(k, c), fits, setRange, rg: () => st.rg, pick: (m, c) => { const r = st.rg; st.rg = c; const q = m === 's' ? pickSetup() : pickRandom(); st.rg = r; return q; }, log: () => st.log, idx: t => lb(T, t), atrAt: k => atrAt(k), get N(){ return N; }};
 
-load().then(() => { $('load').remove(); st.bw = defW(); chip(); newEp(); })
+load().then(() => { $('load').remove(); st.bw = defW(); chip(); rgChip(); newEp(); })
       .catch(err => { $('load').textContent = 'Не удалось загрузить свечи: ' + err.message; });
 }
 </script>
